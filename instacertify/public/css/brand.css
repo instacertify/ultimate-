@@ -144,3 +144,22 @@ body {
 	border-radius: 12px;
 	background: #ffffff;
 }
+
+/* Desk otherwise caps the work area at 900px and centers it. */
+:root {
+	--page-max-width: none;
+}
+
+.std-form-layout .section-head,
+.std-form-layout .section-body,
+.form-footer,
+.form-section .form-section-description,
+[data-page-route="Workspaces"] .layout-main {
+	max-width: none;
+	width: 100%;
+}
+
+[data-page-route="Workspaces"] .layout-main {
+	margin-left: 0;
+	margin-right: 0;
+}
