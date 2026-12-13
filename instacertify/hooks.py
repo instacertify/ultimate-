@@ -13,3 +13,21 @@ required_apps = ["erpnext"]
 
 after_install = "instacertify.install.after_install"
 after_migrate = "instacertify.install.after_migrate"
+
+app_logo_url = "/assets/instacertify/images/instacertify-logo.png"
+app_home = "/desk/instacertify"
+
+# Desk stylesheet. The login page links its own stylesheet from www/login.html
+# because app_include_css is only injected into Desk.
+app_include_css = ["/assets/instacertify/css/brand.css"]
+
+add_to_apps_screen = [
+	{
+		"name": "instacertify",
+		"logo": "/assets/instacertify/images/instacertify-logo.png",
+		"title": "Instacertify",
+		"route": "/desk/instacertify",
+		"has_permission": "instacertify.permissions.check_app_permission",
+		"sequence_id": 0,
+	}
+]
