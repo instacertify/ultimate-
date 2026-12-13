@@ -60,7 +60,21 @@ class TestBrandExtension(unittest.TestCase):
 		self.assertIn("object-contain", vue)
 		self.assertNotIn("object-cover", vue)
 		self.assertIn("hidden h-7 w-7 shrink-0 object-contain sm:block", vue)
-		self.assertIn("hidden px-3 py-2 text-xs text-ink-gray-5 sm:block", vue)
+		for label in (
+			"Dashboard",
+			"Leads",
+			"Customers",
+			"Quotations",
+			"Projects",
+			"Testing",
+			"Project kanban",
+			"Laboratories",
+			"Document requests",
+			"Helpdesk",
+			"Team calendar",
+			"HR",
+		):
+			self.assertIn(label, vue)
 		self.assertIn("instacertify-logo.png", login)
 		self.assertNotIn("168px", desk_css)
 		self.assertIn("object-fit: contain", desk_css)

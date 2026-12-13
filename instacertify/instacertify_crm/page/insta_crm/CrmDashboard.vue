@@ -34,8 +34,8 @@ function rows(list) {
 	<div class="flex flex-col gap-4 p-4">
 		<div class="flex items-center justify-between gap-3">
 			<div>
-				<h2 class="text-lg font-semibold text-ink-gray-9">Overview</h2>
-				<p class="text-sm text-ink-gray-5">Leads and the requirements already stored on them.</p>
+				<h2 class="text-lg font-semibold text-ink-gray-9">Dashboard</h2>
+				<p class="text-sm text-ink-gray-5">What is happening across leads and certification requirements.</p>
 			</div>
 			<Button variant="solid" @click="emit('open', ['leads', 'new'])">New lead</Button>
 		</div>
@@ -88,7 +88,7 @@ function rows(list) {
 					</div>
 				</section>
 				<section class="rounded-xl border bg-surface-white p-4">
-					<h3 class="mb-3 text-sm font-semibold text-ink-gray-8">Recent activity</h3>
+					<h3 class="mb-3 text-sm font-semibold text-ink-gray-8">Happening now</h3>
 					<p v-if="!overview.recent.length" class="text-sm text-ink-gray-5">No leads yet.</p>
 					<button
 						v-for="lead in overview.recent"
