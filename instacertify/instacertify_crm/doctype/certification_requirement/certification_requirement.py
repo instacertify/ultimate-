@@ -2,35 +2,29 @@ import frappe
 from frappe.model.document import Document
 
 from instacertify.crm_rules import (
-	RequirementCategoryMismatch,
+	ProductNameRequired,
 	RequirementCategoryRequired,
-	RequirementLinkMismatch,
-	require_matching_service_category,
-	require_same_requirement,
+	RequirementStatusInvalid,
+	require_product_names,
+	require_requirement_status,
 	require_service_category,
 )
 
 
 class CertificationRequirement(Document):
 	def validate(self):
+		if not getattr(self, "status", None):
+			self.status = "Open"
 		try:
 			require_service_category(self.service_category)
-		except RequirementCategoryRequired as error:
+			require_requirement_status(self.status)
+			require_product_names(getattr(self, "products", None))
+		except (RequirementCategoryRequired, RequirementStatusInvalid, ProductNameRequired) as error:
 			frappe.throw(str(error), frappe.ValidationError)
 
-		if not self.lead:
-			return
-
-		lead = frappe.db.get_value(
-			"Lead",
-			self.lead,
-			["insta_service_category", "insta_certification_requirement"],
-			as_dict=True,
-		)
-		if not lead:
+		lead = getattr(self, "lead", None)
+		if lead and not frappe.db.get_value("Lead", lead, "name"):
 			frappe.throw("Lead was not found.", frappe.ValidationError)
-		try:
-			require_matching_service_category(lead.insta_service_category, self.service_category)
-			require_same_requirement(lead.insta_certification_requirement, self.name)
-		except (RequirementCategoryMismatch, RequirementLinkMismatch) as error:
-			frappe.throw(str(error), frappe.ValidationError)
+		employee = getattr(self, "assigned_employee", None)
+		if employee and not frappe.db.get_value("Employee", employee, "name"):
+			frappe.throw("Employee was not found.", frappe.ValidationError)

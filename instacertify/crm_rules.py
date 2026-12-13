@@ -1,4 +1,4 @@
-"""CRM checks for the first increment.
+"""CRM checks for Lead Source and Certification Requirement.
 
 These functions do not import Frappe. Controllers and the Lead hook call them
 so the same rules can be tested without a site. They do not create customers
@@ -6,6 +6,21 @@ or opportunities.
 """
 
 from __future__ import annotations
+
+
+REQUIREMENT_STATUSES = (
+	"Open",
+	"In Progress",
+	"Waiting",
+	"Won",
+	"Lost",
+	"Cancelled",
+)
+
+# Export stays with the administrator and management roles. ERPNext Sales
+# Manager has export on the standard Lead permission row; the Lead custom
+# permission replaces that row and omits export.
+LEAD_EXPORT_ROLES = frozenset({"System Manager", "Instacertify Management"})
 
 
 class InactiveLeadSource(Exception):
@@ -16,12 +31,12 @@ class RequirementCategoryRequired(Exception):
 	"""Raised when a Certification Requirement has no Service Category."""
 
 
-class RequirementCategoryMismatch(Exception):
-	"""Raised when a Lead and its Certification Requirement name different categories."""
+class RequirementStatusInvalid(Exception):
+	"""Raised when a Certification Requirement status is not one of the known values."""
 
 
-class RequirementLinkMismatch(Exception):
-	"""Raised when a Lead and a Certification Requirement point at different records."""
+class ProductNameRequired(Exception):
+	"""Raised when a product row has no product name."""
 
 
 def require_active_lead_source(active) -> None:
@@ -34,18 +49,20 @@ def require_service_category(category) -> None:
 		raise RequirementCategoryRequired("Service Category is required.")
 
 
-def require_matching_service_category(lead_category, requirement_category) -> None:
-	if lead_category and requirement_category and lead_category != requirement_category:
-		raise RequirementCategoryMismatch(
-			"Lead and Certification Requirement must use the same Service Category."
-		)
+def require_requirement_status(status) -> None:
+	if status not in REQUIREMENT_STATUSES:
+		raise RequirementStatusInvalid("Requirement status is not valid.")
 
 
-def require_same_lead(requirement_lead, lead_name) -> None:
-	if requirement_lead and lead_name and requirement_lead != lead_name:
-		raise RequirementLinkMismatch("Certification Requirement is linked to a different Lead.")
+def require_product_names(rows) -> None:
+	for row in rows or []:
+		if isinstance(row, dict):
+			name = row.get("product_name")
+		else:
+			name = getattr(row, "product_name", None)
+		if not str(name or "").strip():
+			raise ProductNameRequired("Product name is required.")
 
 
-def require_same_requirement(lead_requirement, requirement_name) -> None:
-	if lead_requirement and requirement_name and lead_requirement != requirement_name:
-		raise RequirementLinkMismatch("Lead points at a different Certification Requirement.")
+def lead_export_allowed(roles) -> bool:
+	return bool(set(roles or []) & LEAD_EXPORT_ROLES)

@@ -8,30 +8,77 @@
    "label": "Lead Source",
    "module": "Instacertify CRM",
    "options": "Lead Source"
-  },
-  {
-   "dt": "Lead",
-   "fieldname": "insta_service_category",
-   "fieldtype": "Link",
-   "insert_after": "insta_lead_source",
-   "label": "Service Category",
-   "module": "Instacertify CRM",
-   "options": "Service Category"
-  },
-  {
-   "dt": "Lead",
-   "fieldname": "insta_certification_requirement",
-   "fieldtype": "Link",
-   "insert_after": "insta_service_category",
-   "label": "Certification Requirement",
-   "module": "Instacertify CRM",
-   "options": "Certification Requirement"
   }
  ],
  "custom_perms": [
   {
+   "parent": "Lead",
+   "permlevel": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Desk User"
+  },
+  {
    "create": 1,
+   "email": 1,
+   "parent": "Lead",
+   "permlevel": 0,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Sales User",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "import": 1,
+   "parent": "Lead",
+   "permlevel": 0,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Sales Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
    "export": 1,
+   "parent": "Lead",
+   "permlevel": 0,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "parent": "Lead",
+   "permlevel": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Sales Manager"
+  },
+  {
+   "parent": "Lead",
+   "permlevel": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Sales User"
+  },
+  {
+   "parent": "Lead",
+   "permlevel": 0,
+   "role": "Support Team",
+   "select": 1
+  },
+  {
+   "create": 1,
    "parent": "Lead",
    "permlevel": 0,
    "read": 1,

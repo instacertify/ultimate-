@@ -7,13 +7,14 @@ from pathlib import Path
 
 from instacertify.crm_rules import (
 	InactiveLeadSource,
-	RequirementCategoryMismatch,
+	ProductNameRequired,
 	RequirementCategoryRequired,
-	RequirementLinkMismatch,
+	RequirementStatusInvalid,
+	REQUIREMENT_STATUSES,
+	lead_export_allowed,
 	require_active_lead_source,
-	require_matching_service_category,
-	require_same_lead,
-	require_same_requirement,
+	require_product_names,
+	require_requirement_status,
 	require_service_category,
 )
 
@@ -36,20 +37,24 @@ class TestCrmRules(unittest.TestCase):
 		require_active_lead_source(1)
 		require_active_lead_source("1")
 
-	def test_requirement_category_and_links(self):
+	def test_requirement_category_status_and_products(self):
 		with self.assertRaises(RequirementCategoryRequired):
 			require_service_category("")
 		require_service_category("CDSCO")
-		with self.assertRaises(RequirementCategoryMismatch):
-			require_matching_service_category("BIS", "CDSCO")
-		require_matching_service_category("BIS", "BIS")
-		require_matching_service_category("", "CDSCO")
-		with self.assertRaises(RequirementLinkMismatch):
-			require_same_lead("LEAD-00001", "LEAD-00002")
-		require_same_lead("", "LEAD-00002")
-		with self.assertRaises(RequirementLinkMismatch):
-			require_same_requirement("BIS registration", "WPC registration")
-		require_same_requirement("BIS registration", "BIS registration")
+		require_requirement_status("Open")
+		with self.assertRaises(RequirementStatusInvalid):
+			require_requirement_status("Converted")
+		self.assertIn("Won", REQUIREMENT_STATUSES)
+		require_product_names([{"product_name": "Adapter"}, {"product_name": "Cable"}])
+		with self.assertRaises(ProductNameRequired):
+			require_product_names([{"product_name": "Adapter"}, {"product_name": ""}])
+
+	def test_lead_export_is_limited_to_management_roles(self):
+		self.assertTrue(lead_export_allowed(["System Manager"]))
+		self.assertTrue(lead_export_allowed(["Instacertify Sales", "Instacertify Management"]))
+		self.assertFalse(lead_export_allowed(["Instacertify Sales"]))
+		self.assertFalse(lead_export_allowed(["Sales Manager"]))
+		self.assertFalse(lead_export_allowed([]))
 
 
 class TestCrmStructure(unittest.TestCase):
@@ -66,7 +71,15 @@ class TestCrmStructure(unittest.TestCase):
 			},
 		)
 		crm = {path.parent.name for path in (CRM / "doctype").glob("*/*.json")}
-		self.assertEqual(crm, {"lead_source", "certification_requirement"})
+		self.assertEqual(
+			crm,
+			{
+				"lead_source",
+				"certification_requirement",
+				"certification_requirement_product",
+				"certification_requirement_standard",
+			},
+		)
 
 	def test_lead_source_permissions_exclude_cost_roles(self):
 		payload = load_json(CRM / "doctype" / "lead_source" / "lead_source.json")
@@ -79,17 +92,40 @@ class TestCrmStructure(unittest.TestCase):
 		self.assertEqual(sales["write"], 1)
 		self.assertNotIn("delete", sales)
 
-	def test_requirement_links_standard_documents_without_replacing_them(self):
+	def test_requirement_is_an_independent_document_with_many_products(self):
 		payload = load_json(CRM / "doctype" / "certification_requirement" / "certification_requirement.json")
+		self.assertNotIn("istable", payload)
+		self.assertEqual(payload["autoname"], "naming_series:")
 		fields = {field["fieldname"]: field for field in payload["fields"]}
+		self.assertEqual(fields["naming_series"]["options"], "REQ-.YYYY.-")
 		self.assertEqual(fields["service_category"]["options"], "Service Category")
 		self.assertEqual(fields["service_category"]["reqd"], 1)
 		self.assertEqual(fields["lead"]["options"], "Lead")
+		self.assertEqual(fields["assigned_employee"]["options"], "Employee")
+		self.assertEqual(fields["notes"]["label"], "Customer Notes")
+		self.assertEqual(fields["internal_notes"]["permlevel"], 1)
+		self.assertEqual(fields["products"]["options"], "Certification Requirement Product")
+		self.assertEqual(fields["standards"]["options"], "Certification Requirement Standard")
 		self.assertEqual(fields["opportunity"]["options"], "Opportunity")
 		self.assertNotIn("reqd", fields["opportunity"])
 		self.assertEqual(fields["customer"]["options"], "Customer")
-		self.assertNotIn("reqd", fields["customer"])
 		self.assertNotIn("default_internal_cost", fields)
+		self.assertNotIn("unique", fields["requirement_name"])
+		product = load_json(
+			CRM / "doctype" / "certification_requirement_product" / "certification_requirement_product.json"
+		)
+		self.assertEqual(product["istable"], 1)
+		product_fields = {field["fieldname"]: field for field in product["fields"]}
+		self.assertEqual(product_fields["product_name"]["reqd"], 1)
+		standard = load_json(
+			CRM / "doctype" / "certification_requirement_standard" / "certification_requirement_standard.json"
+		)
+		self.assertEqual(standard["istable"], 1)
+		self.assertEqual(standard["fields"][0]["options"], "Standard")
+		sales = [row for row in payload["permissions"] if row["role"] == "Instacertify Sales"]
+		self.assertEqual(sorted(row.get("permlevel", 0) for row in sales), [0, 1])
+		self.assertNotIn("export", sales[0])
+		self.assertNotIn("delete", sales[0])
 
 	def test_lead_custom_fields_keep_utm_source(self):
 		payload = load_json(CRM / "custom" / "lead.json")
@@ -97,18 +133,38 @@ class TestCrmStructure(unittest.TestCase):
 		self.assertEqual(payload["sync_on_migrate"], 1)
 		self.assertEqual(payload["property_setters"], [])
 		names = [field["fieldname"] for field in payload["custom_fields"]]
-		self.assertEqual(
-			names,
-			["insta_lead_source", "insta_service_category", "insta_certification_requirement"],
-		)
+		self.assertEqual(names, ["insta_lead_source"])
 		self.assertEqual(payload["custom_fields"][0]["insert_after"], "status")
+		self.assertEqual(payload["custom_fields"][0]["options"], "Lead Source")
 		self.assertNotIn("utm_source", names)
-		self.assertNotIn("utm_source", {field.get("insert_after") for field in payload["custom_fields"]})
-		roles = {row["role"] for row in payload["custom_perms"]}
-		self.assertEqual(roles, {"Instacertify Sales", "Instacertify Management"})
+		self.assertNotIn("insta_service_category", names)
+		self.assertNotIn("insta_certification_requirement", names)
+		by_role = {}
 		for row in payload["custom_perms"]:
 			self.assertEqual(row["parent"], "Lead")
-			self.assertEqual(row["permlevel"], 0)
+			by_role.setdefault(row["role"], []).append(row)
+		self.assertEqual(
+			set(by_role),
+			{
+				"Desk User",
+				"Sales User",
+				"Sales Manager",
+				"System Manager",
+				"Support Team",
+				"Instacertify Sales",
+				"Instacertify Management",
+			},
+		)
+		sales = by_role["Instacertify Sales"][0]
+		self.assertNotIn("export", sales)
+		self.assertEqual(sales["read"], 1)
+		self.assertEqual(sales["write"], 1)
+		manager = next(row for row in by_role["Sales Manager"] if row.get("permlevel", 0) == 0)
+		self.assertNotIn("export", manager)
+		self.assertEqual(manager["read"], 1)
+		self.assertEqual(manager["write"], 1)
+		self.assertEqual(by_role["System Manager"][0]["export"], 1)
+		self.assertEqual(by_role["Instacertify Management"][0]["export"], 1)
 
 	def test_crm_workspace_does_not_replace_the_catalogue(self):
 		workspace = load_json(CRM / "workspace" / "instacertify_crm" / "instacertify_crm.json")
@@ -158,6 +214,10 @@ class TestCrmStructure(unittest.TestCase):
 		self.assertEqual(
 			assigned["doc_events"],
 			{"Lead": {"validate": "instacertify.crm.lead.validate_lead"}},
+		)
+		self.assertEqual(
+			assigned["has_permission"],
+			{"Lead": "instacertify.crm.lead.has_lead_permission"},
 		)
 		self.assertEqual(assigned["app_include_css"], ["/assets/instacertify/css/brand.css"])
 
