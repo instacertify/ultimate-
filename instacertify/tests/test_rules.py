@@ -59,6 +59,7 @@ class TestCatalogue(unittest.TestCase):
 				"SFDA",
 				"Product Testing",
 				"Testing Equipment",
+				"CDSCO",
 			),
 		)
 		self.assertEqual(len(SERVICE_CATEGORIES), len(set(SERVICE_CATEGORIES)))

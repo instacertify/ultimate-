@@ -31,3 +31,16 @@ add_to_apps_screen = [
 		"sequence_id": 0,
 	}
 ]
+
+# Standard ERPNext Lead. These checks do not replace Lead, Customer, or Opportunity.
+doc_events = {
+	"Lead": {
+		"validate": "instacertify.crm.lead.validate_lead",
+	}
+}
+
+# Deny Lead export for every role except System Manager and Instacertify Management.
+# Other permissions stay on the role rows. Returning True does not grant access.
+has_permission = {
+	"Lead": "instacertify.crm.lead.has_lead_permission",
+}
