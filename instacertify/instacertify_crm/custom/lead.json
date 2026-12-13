@@ -1,0 +1,57 @@
+{
+ "custom_fields": [
+  {
+   "dt": "Lead",
+   "fieldname": "insta_lead_source",
+   "fieldtype": "Link",
+   "insert_after": "status",
+   "label": "Lead Source",
+   "module": "Instacertify CRM",
+   "options": "Lead Source"
+  },
+  {
+   "dt": "Lead",
+   "fieldname": "insta_service_category",
+   "fieldtype": "Link",
+   "insert_after": "insta_lead_source",
+   "label": "Service Category",
+   "module": "Instacertify CRM",
+   "options": "Service Category"
+  },
+  {
+   "dt": "Lead",
+   "fieldname": "insta_certification_requirement",
+   "fieldtype": "Link",
+   "insert_after": "insta_service_category",
+   "label": "Certification Requirement",
+   "module": "Instacertify CRM",
+   "options": "Certification Requirement"
+  }
+ ],
+ "custom_perms": [
+  {
+   "create": 1,
+   "export": 1,
+   "parent": "Lead",
+   "permlevel": 0,
+   "read": 1,
+   "report": 1,
+   "role": "Instacertify Sales",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "parent": "Lead",
+   "permlevel": 0,
+   "read": 1,
+   "report": 1,
+   "role": "Instacertify Management",
+   "write": 1
+  }
+ ],
+ "doctype": "Lead",
+ "property_setters": [],
+ "sync_on_migrate": 1
+}

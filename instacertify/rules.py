@@ -21,6 +21,7 @@ SERVICE_CATEGORIES = (
 	"SFDA",
 	"Product Testing",
 	"Testing Equipment",
+	"CDSCO",
 )
 
 ROLES = (

@@ -31,3 +31,10 @@ add_to_apps_screen = [
 		"sequence_id": 0,
 	}
 ]
+
+# Standard ERPNext Lead. These checks do not replace Lead, Customer, or Opportunity.
+doc_events = {
+	"Lead": {
+		"validate": "instacertify.crm.lead.validate_lead",
+	}
+}

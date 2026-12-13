@@ -34,9 +34,14 @@ sys.modules.setdefault("frappe.model.document", document_mod)
 from instacertify.instacertify.doctype.certification_service_profile.certification_service_profile import (  # noqa: E402
 	CertificationServiceProfile,
 )
+from instacertify.crm.lead import validate_lead  # noqa: E402
 from instacertify.instacertify.doctype.zoho_books_settings.zoho_books_settings import (  # noqa: E402
 	ZohoBooksSettings,
 )
+from instacertify.instacertify_crm.doctype.certification_requirement.certification_requirement import (  # noqa: E402
+	CertificationRequirement,
+)
+from instacertify.crm_rules import RequirementCategoryRequired  # noqa: E402
 from instacertify.rules import ProfileLinkRequired, SandboxRequired  # noqa: E402
 
 
@@ -103,3 +108,69 @@ class TestZohoValidationError(unittest.TestCase):
 		doc.mock_mode = 0
 		with self.assertRaises(TypeError):
 			doc.validate()
+
+
+class _DB:
+	def __init__(self):
+		self.rows = {}
+
+	def get_value(self, doctype, name, fields, as_dict=False):
+		row = self.rows.get((doctype, name))
+		if row is None:
+			return None
+		if isinstance(fields, str):
+			return row.get(fields)
+		picked = {field: row.get(field) for field in fields}
+		if as_dict:
+			return types.SimpleNamespace(**picked)
+		return tuple(picked[field] for field in fields)
+
+
+class _Doc:
+	def __init__(self, **kwargs):
+		self.__dict__.update(kwargs)
+
+	def get(self, name):
+		return getattr(self, name, None)
+
+
+class TestCrmValidationError(unittest.TestCase):
+	def setUp(self):
+		frappe_mod.db = _DB()
+
+	def test_requirement_without_category_is_a_validation_error(self):
+		doc = CertificationRequirement()
+		doc.service_category = ""
+		doc.lead = None
+		with self.assertRaises(ValidationError) as caught:
+			doc.validate()
+		self.assertNotIsInstance(caught.exception, RequirementCategoryRequired)
+		self.assertEqual(str(caught.exception), "Service Category is required.")
+
+	def test_requirement_without_lead_does_not_call_the_database(self):
+		doc = CertificationRequirement()
+		doc.service_category = "CDSCO"
+		doc.lead = None
+		doc.validate()
+
+	def test_lead_rejects_an_inactive_source(self):
+		frappe_mod.db.rows[("Lead Source", "Walk-in")] = {"active": 0}
+		doc = _Doc(insta_lead_source="Walk-in", insta_certification_requirement=None)
+		with self.assertRaises(ValidationError) as caught:
+			validate_lead(doc)
+		self.assertEqual(str(caught.exception), "Lead Source is inactive.")
+
+	def test_lead_rejects_a_different_category(self):
+		frappe_mod.db.rows[("Certification Requirement", "BIS file")] = {
+			"service_category": "BIS",
+			"lead": "LEAD-00001",
+		}
+		doc = _Doc(
+			name="LEAD-00001",
+			insta_lead_source=None,
+			insta_service_category="CDSCO",
+			insta_certification_requirement="BIS file",
+		)
+		with self.assertRaises(ValidationError) as caught:
+			validate_lead(doc)
+		self.assertIn("same Service Category", str(caught.exception))
