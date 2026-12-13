@@ -1,0 +1,99 @@
+{
+ "actions": [],
+ "creation": "2026-12-13 07:45:00",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "sandbox_mode",
+  "mock_mode",
+  "credentials_section",
+  "client_id",
+  "client_secret",
+  "refresh_token",
+  "column_break_credentials",
+  "organization_id",
+  "api_domain"
+ ],
+ "fields": [
+  {
+   "default": "1",
+   "description": "Use a Zoho Books sandbox organization. Required unless mock mode is on.",
+   "fieldname": "sandbox_mode",
+   "fieldtype": "Check",
+   "label": "Sandbox Mode"
+  },
+  {
+   "default": "0",
+   "description": "Use the in-app mock client. No live Zoho organization is contacted.",
+   "fieldname": "mock_mode",
+   "fieldtype": "Check",
+   "label": "Mock Mode"
+  },
+  {
+   "fieldname": "credentials_section",
+   "fieldtype": "Section Break",
+   "label": "Sandbox Credentials"
+  },
+  {
+   "fieldname": "client_id",
+   "fieldtype": "Data",
+   "label": "Client ID",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "client_secret",
+   "fieldtype": "Password",
+   "label": "Client Secret",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "refresh_token",
+   "fieldtype": "Password",
+   "label": "Refresh Token",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "column_break_credentials",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "organization_id",
+   "fieldtype": "Data",
+   "label": "Organization ID",
+   "permlevel": 1
+  },
+  {
+   "description": "Sandbox API host. Leave empty until a sandbox organization is configured.",
+   "fieldname": "api_domain",
+   "fieldtype": "Data",
+   "label": "API Domain",
+   "permlevel": 1
+  }
+ ],
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-13 07:45:00.000000",
+ "modified_by": "Administrator",
+ "module": "Instacertify",
+ "name": "Zoho Books Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": [],
+ "track_changes": 1
+}

@@ -1,0 +1,19 @@
+name: Structure tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  structure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          # Matches requires-python in pyproject.toml. Python 3.12 is not a
+          # second CI job: the app minimum is 3.14, and these tests do not
+          # need an older interpreter.
+          python-version: "3.14"
+      - name: Run stage 1 structural tests
+        run: python -m unittest discover -s instacertify/tests -v

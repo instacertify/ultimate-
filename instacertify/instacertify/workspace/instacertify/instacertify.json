@@ -1,0 +1,99 @@
+{
+ "app": "instacertify",
+ "charts": [],
+ "content": "[{\"id\": \"stage1masters\", \"type\": \"card\", \"data\": {\"card_name\": \"Masters\", \"col\": 12}}]",
+ "creation": "2026-12-13 07:45:00",
+ "custom_blocks": [],
+ "doctype": "Workspace",
+ "for_user": "",
+ "hide_custom": 0,
+ "icon": "layers",
+ "is_hidden": 0,
+ "label": "Instacertify",
+ "links": [
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Masters",
+   "link_count": 3,
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Service Category",
+   "link_count": 0,
+   "link_to": "Service Category",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Standard",
+   "link_count": 0,
+   "link_to": "Standard",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Certification Service Profile",
+   "link_count": 0,
+   "link_to": "Certification Service Profile",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  }
+ ],
+ "modified": "2026-12-13 07:45:00.000000",
+ "modified_by": "Administrator",
+ "module": "Instacertify",
+ "name": "Instacertify",
+ "number_cards": [],
+ "owner": "Administrator",
+ "parent_page": "",
+ "public": 1,
+ "quick_lists": [],
+ "restrict_to_domain": "",
+ "roles": [
+  {
+   "role": "System Manager"
+  },
+  {
+   "role": "Instacertify Management"
+  },
+  {
+   "role": "Instacertify Sales"
+  },
+  {
+   "role": "Instacertify Lab"
+  },
+  {
+   "role": "Instacertify Projects"
+  }
+ ],
+ "sequence_id": 20.0,
+ "title": "Instacertify",
+ "shortcuts": [],
+ "sidebar_items": [
+  {
+   "child": 0,
+   "collapsible": 0,
+   "default_workspace": 1,
+   "icon": "layers",
+   "indent": 0,
+   "keep_closed": 0,
+   "label": "Masters",
+   "link_to": "Instacertify",
+   "link_type": "Workspace",
+   "open_in_new_tab": 0,
+   "show_arrow": 0,
+   "type": "Link"
+  }
+ ]
+}
