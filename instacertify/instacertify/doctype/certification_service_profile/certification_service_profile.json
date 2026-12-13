@@ -1,0 +1,139 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "autoname": "field:service_name",
+ "creation": "2026-12-13 07:45:00",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "service_name",
+  "service_category",
+  "active",
+  "item",
+  "standards",
+  "cost_section",
+  "default_internal_cost",
+  "description"
+ ],
+ "fields": [
+  {
+   "fieldname": "service_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Service Name",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "service_category",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Service Category",
+   "options": "Service Category",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "default": "1",
+   "fieldname": "active",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Active"
+  },
+  {
+   "description": "Optional until quotations use ERPNext Items. One profile matches one Item.",
+   "fieldname": "item",
+   "fieldtype": "Link",
+   "label": "Item",
+   "options": "Item"
+  },
+  {
+   "fieldname": "standards",
+   "fieldtype": "Table",
+   "label": "Standards",
+   "options": "Certification Service Standard",
+   "reqd": 1
+  },
+  {
+   "fieldname": "cost_section",
+   "fieldtype": "Section Break",
+   "label": "Internal Cost"
+  },
+  {
+   "description": "Hidden from Instacertify Sales. Permlevel 1.",
+   "fieldname": "default_internal_cost",
+   "fieldtype": "Currency",
+   "label": "Default Internal Cost",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Description"
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-13 07:45:00.000000",
+ "modified_by": "Administrator",
+ "module": "Instacertify",
+ "name": "Certification Service Profile",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Instacertify Management"
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "Instacertify Management"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Instacertify Lab"
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "Instacertify Lab"
+  },
+  {
+   "export": 0,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "Instacertify Sales"
+  },
+  {
+   "export": 0,
+   "permlevel": 0,
+   "print": 0,
+   "read": 1,
+   "report": 1,
+   "role": "Instacertify Projects"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": [],
+ "track_changes": 1
+}

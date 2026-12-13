@@ -1,0 +1,101 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "autoname": "field:standard_code",
+ "creation": "2026-12-13 07:45:00",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "standard_code",
+  "standard_name",
+  "service_category",
+  "regulator",
+  "active",
+  "description"
+ ],
+ "fields": [
+  {
+   "fieldname": "standard_code",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Standard Code",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "standard_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Standard Name",
+   "reqd": 1
+  },
+  {
+   "fieldname": "service_category",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Service Category",
+   "options": "Service Category",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "regulator",
+   "fieldtype": "Data",
+   "label": "Regulator"
+  },
+  {
+   "default": "1",
+   "fieldname": "active",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Active"
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Description"
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-13 07:45:00.000000",
+ "modified_by": "Administrator",
+ "module": "Instacertify",
+ "name": "Standard",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Instacertify Management"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Instacertify Lab"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Instacertify Sales"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Instacertify Projects"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": [],
+ "track_changes": 1
+}
