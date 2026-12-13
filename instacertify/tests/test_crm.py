@@ -171,7 +171,7 @@ class TestCrmStructure(unittest.TestCase):
 		self.assertEqual(workspace["module"], "Instacertify CRM")
 		self.assertEqual(workspace["title"], "Instacertify CRM")
 		links = [row["link_to"] for row in workspace["links"] if row.get("link_to")]
-		self.assertEqual(links, ["Lead", "Lead Source", "Certification Requirement"])
+		self.assertEqual(links, ["Lead", "Lead Source", "Certification Requirement", "insta-crm"])
 		roles = [row["role"] for row in workspace["roles"]]
 		self.assertEqual(roles, ["System Manager", "Instacertify Management", "Instacertify Sales"])
 		catalogue = load_json(PACKAGE / "instacertify" / "workspace" / "instacertify" / "instacertify.json")

@@ -48,9 +48,19 @@
    "link_type": "DocType",
    "onboard": 0,
    "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Instacertify",
+   "link_count": 0,
+   "link_to": "insta-crm",
+   "link_type": "Page",
+   "onboard": 0,
+   "type": "Link"
   }
  ],
- "modified": "2026-12-13 09:45:00.000000",
+ "modified": "2026-12-13 11:20:00.000000",
  "modified_by": "Administrator",
  "module": "Instacertify CRM",
  "name": "Instacertify CRM",
