@@ -111,31 +111,17 @@ async function loadDetail(name) {
 async function saveLead() {
 	error.value = "";
 	notice.value = "";
-	if (!form.value.first_name.trim() && !form.value.company_name.trim()) {
-		error.value = "Enter a name or a company.";
+	if (!form.value.first_name.trim() && !form.value.company_name.trim() && !form.value.email_id.trim()) {
+		error.value = "A Lead requires either a person's name or an organization's name.";
 		return;
 	}
 	try {
-		if (props.record && props.record !== "new") {
-			await call("frappe.client.set_value", {
-				doctype: "Lead",
-				name: props.record,
-				fieldname: form.value,
-			});
-			notice.value = "Lead saved.";
-			emit("open", ["leads", props.record]);
-		} else {
-			const created = await call("frappe.client.insert", {
-				doc: {
-					doctype: "Lead",
-					naming_series: "CRM-LEAD-.YYYY.-",
-					lead_name: form.value.first_name || form.value.company_name,
-					...form.value,
-				},
-			});
-			notice.value = "Lead created.";
-			emit("open", ["leads", created.name]);
-		}
+		const saved = await call("instacertify.crm.lead_form.save_lead", {
+			name: props.record && props.record !== "new" ? props.record : null,
+			values: form.value,
+		});
+		notice.value = props.record && props.record !== "new" ? "Lead saved." : "Lead created.";
+		emit("open", ["leads", saved.name]);
 	} catch (caught) {
 		error.value = errorText(caught);
 	}
@@ -143,8 +129,8 @@ async function saveLead() {
 
 async function moveLead(lead, status) {
 	try {
-		await call("frappe.client.set_value", { doctype: "Lead", name: lead.name, fieldname: "status", value: status });
-		lead.status = status;
+		const saved = await call("instacertify.crm.lead_form.set_lead_status", { name: lead.name, status });
+		lead.status = saved.status;
 	} catch (caught) {
 		error.value = errorText(caught);
 	}

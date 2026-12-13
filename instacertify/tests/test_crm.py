@@ -89,8 +89,13 @@ class TestCrmStructure(unittest.TestCase):
 		self.assertEqual(roles, {"System Manager", "Instacertify Management", "Instacertify Sales"})
 		sales = next(row for row in payload["permissions"] if row["role"] == "Instacertify Sales")
 		self.assertEqual(sales["read"], 1)
-		self.assertEqual(sales["write"], 1)
+		self.assertEqual(sales["report"], 1)
+		self.assertNotIn("write", sales)
+		self.assertNotIn("create", sales)
 		self.assertNotIn("delete", sales)
+		management = next(row for row in payload["permissions"] if row["role"] == "Instacertify Management")
+		self.assertEqual(management["create"], 1)
+		self.assertEqual(management["write"], 1)
 
 	def test_requirement_is_an_independent_document_with_many_products(self):
 		payload = load_json(CRM / "doctype" / "certification_requirement" / "certification_requirement.json")
@@ -217,7 +222,10 @@ class TestCrmStructure(unittest.TestCase):
 		)
 		self.assertEqual(
 			assigned["has_permission"],
-			{"Lead": "instacertify.crm.lead.has_lead_permission"},
+			{
+				"Lead": "instacertify.crm.lead.has_lead_permission",
+				"Lead Source": "instacertify.crm.lead_source.has_lead_source_permission",
+			},
 		)
 		self.assertEqual(assigned["app_include_css"], ["/assets/instacertify/css/brand.css"])
 

@@ -35,7 +35,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-13 09:45:00.000000",
+ "modified": "2026-12-13 11:45:00.000000",
  "modified_by": "Administrator",
  "module": "Instacertify CRM",
  "name": "Lead Source",
@@ -59,11 +59,9 @@
    "write": 1
   },
   {
-   "create": 1,
    "read": 1,
    "report": 1,
-   "role": "Instacertify Sales",
-   "write": 1
+   "role": "Instacertify Sales"
   }
  ],
  "sort_field": "creation",

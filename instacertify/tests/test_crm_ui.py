@@ -28,9 +28,19 @@ class TestCrmPageIsland(unittest.TestCase):
 	def test_overview_reads_existing_records_and_skips_internal_notes(self):
 		source = OVERVIEW.read_text(encoding="utf-8")
 		self.assertIn("frappe.has_permission", source)
-		self.assertIn("Certification Requirement", source)
+		self.assertIn("frappe.get_list", source)
+		self.assertNotIn("frappe.db.sql", source)
+		self.assertIn("requirement_report", source)
+		self.assertIn("follow_up_report", source)
 		self.assertNotIn("internal_notes", source)
 		self.assertNotIn("default_internal_cost", source)
+		leads = (PAGE / "CrmLeads.vue").read_text(encoding="utf-8")
+		self.assertIn("instacertify.crm.lead_form.save_lead", leads)
+		self.assertIn("instacertify.crm.lead_form.set_lead_status", leads)
+		self.assertNotIn("frappe.client.set_value", leads)
+		sources = (PAGE / "CrmSources.vue").read_text(encoding="utf-8")
+		self.assertIn("lead_source_access", sources)
+		self.assertIn("v-if=\"canWrite\"", sources)
 
 	def test_hooks_stay_free_of_a_second_frontend_package(self):
 		self.assertNotIn("frappe-ui", HOOKS.read_text(encoding="utf-8"))

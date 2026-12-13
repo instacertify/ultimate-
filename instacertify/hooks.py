@@ -40,7 +40,9 @@ doc_events = {
 }
 
 # Deny Lead export for every role except System Manager and Instacertify Management.
-# Other permissions stay on the role rows. Returning True does not grant access.
+# Lead Source writes are denied for every role except those two. Other
+# permissions stay on the role rows. Returning True does not grant access.
 has_permission = {
 	"Lead": "instacertify.crm.lead.has_lead_permission",
+	"Lead Source": "instacertify.crm.lead_source.has_lead_source_permission",
 }

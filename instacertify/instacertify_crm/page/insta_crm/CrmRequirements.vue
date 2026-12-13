@@ -84,13 +84,14 @@ async function loadOne(name) {
 			notes: loaded.notes || "",
 			internal_notes: canSeeInternal.value ? loaded.internal_notes || "" : "",
 			products: (loaded.products || []).map((row) => ({
+				name: row.name,
 				product_name: row.product_name || "",
 				brand: row.brand || "",
 				model: row.model || "",
 				quantity: row.quantity || 1,
 				manufacturer: row.manufacturer || "",
 			})),
-			standards: (loaded.standards || []).map((row) => ({ standard: row.standard || "" })),
+			standards: (loaded.standards || []).map((row) => ({ name: row.name, standard: row.standard || "" })),
 		};
 		if (!form.value.products.length) form.value.products.push({ product_name: "", brand: "", model: "", quantity: 1, manufacturer: "" });
 		if (!form.value.standards.length) form.value.standards.push({ standard: "" });
@@ -102,8 +103,6 @@ async function loadOne(name) {
 }
 
 function payload() {
-	const products = form.value.products.filter((row) => row.product_name.trim());
-	const linked = form.value.standards.filter((row) => row.standard);
 	const docPayload = {
 		doctype: "Certification Requirement",
 		requirement_name: form.value.requirement_name,
@@ -113,11 +112,11 @@ function payload() {
 		assigned_employee: form.value.assigned_employee,
 		target_market: form.value.target_market,
 		notes: form.value.notes,
-		products,
-		standards: linked,
+		products: form.value.products,
+		standards: form.value.standards,
 	};
 	if (props.record && props.record !== "new") docPayload.name = props.record;
-	if (canSeeInternal.value || props.record === "new") docPayload.internal_notes = form.value.internal_notes;
+	if (canSeeInternal.value) docPayload.internal_notes = form.value.internal_notes;
 	return docPayload;
 }
 
@@ -137,15 +136,10 @@ async function save() {
 		return;
 	}
 	try {
-		if (props.record && props.record !== "new") {
-			await call("frappe.client.save", { doc: payload() });
-			notice.value = "Requirement saved.";
-			await loadOne(props.record);
-		} else {
-			const created = await call("frappe.client.insert", { doc: payload() });
-			notice.value = "Requirement created.";
-			emit("open", ["requirements", created.name]);
-		}
+		const saved = await call("instacertify.crm.requirement_form.save_requirement", { doc: payload() });
+		notice.value = "Requirement saved.";
+		if (props.record && props.record !== "new") await loadOne(props.record);
+		else emit("open", ["requirements", saved.name]);
 	} catch (caught) {
 		error.value = errorText(caught);
 	}
@@ -222,12 +216,13 @@ onMounted(loadLists);
 						<h3 class="font-semibold">Products</h3>
 						<Button @click="form.products.push({ product_name: '', brand: '', model: '', quantity: 1, manufacturer: '' })">Add product</Button>
 					</div>
-					<div v-for="(product, index) in form.products" :key="index" class="mb-2 grid gap-2 md:grid-cols-5">
+					<div v-for="(product, index) in form.products" :key="product.name || index" class="mb-2 grid gap-2 md:grid-cols-6">
 						<FormControl v-model="product.product_name" type="text" placeholder="Product" />
 						<FormControl v-model="product.brand" type="text" placeholder="Brand" />
 						<FormControl v-model="product.model" type="text" placeholder="Model" />
 						<FormControl v-model="product.quantity" type="number" placeholder="Qty" />
 						<FormControl v-model="product.manufacturer" type="text" placeholder="Manufacturer" />
+						<Button @click="form.products.splice(index, 1)">Remove</Button>
 					</div>
 				</section>
 				<section class="max-w-4xl">
@@ -235,12 +230,14 @@ onMounted(loadLists);
 						<h3 class="font-semibold">Standards</h3>
 						<Button @click="form.standards.push({ standard: '' })">Add standard</Button>
 					</div>
-					<div v-for="(row, index) in form.standards" :key="index" class="mb-2">
+					<div v-for="(row, index) in form.standards" :key="row.name || index" class="mb-2 flex gap-2">
 						<Select
+							class="flex-1"
 							:model-value="row.standard"
 							:options="[{ label: 'None', value: '' }, ...standards.map((item) => ({ label: item.standard_name ? item.name + ' — ' + item.standard_name : item.name, value: item.name }))]"
 							@update:model-value="row.standard = $event"
 						/>
+						<Button @click="form.standards.splice(index, 1)">Remove</Button>
 					</div>
 				</section>
 				<div class="flex gap-2">

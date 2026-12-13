@@ -10,11 +10,14 @@ const notice = ref("");
 const sources = ref([]);
 const source_name = ref("");
 const description = ref("");
+const canWrite = ref(false);
 
 async function load() {
 	loading.value = true;
 	error.value = "";
 	try {
+		const access = await call("instacertify.crm.lead_source.lead_source_access");
+		canWrite.value = Boolean(access.can_write);
 		sources.value = await call("frappe.client.get_list", {
 			doctype: "Lead Source",
 			fields: ["name", "active", "description"],
@@ -69,9 +72,10 @@ onMounted(load);
 	<div class="flex flex-col gap-3 p-4">
 		<h2 class="text-lg font-semibold">Lead sources</h2>
 		<p class="text-sm text-ink-gray-5">UTM Source stays a separate ERPNext link. These are Instacertify lead sources.</p>
+		<p v-if="!canWrite" class="text-sm text-ink-gray-5">Creating, activating, and deactivating lead sources is limited to Instacertify Management and System Manager.</p>
 		<div v-if="error" class="rounded-lg border border-outline-red-2 bg-surface-red-1 p-3 text-sm text-ink-red-3">{{ error }}</div>
 		<div v-if="notice" class="rounded-lg border border-outline-green-2 bg-surface-green-1 p-3 text-sm text-ink-green-3">{{ notice }}</div>
-		<div class="grid max-w-xl gap-2">
+		<div v-if="canWrite" class="grid max-w-xl gap-2">
 			<FormControl v-model="source_name" label="Source name" type="text" />
 			<FormControl v-model="description" label="Description" type="text" />
 			<Button variant="solid" class="w-fit" @click="createSource">Save source</Button>
@@ -85,7 +89,7 @@ onMounted(load);
 			</span>
 			<span class="flex items-center gap-2">
 				<Badge :theme="source.active ? 'green' : 'gray'" :label="source.active ? 'Active' : 'Inactive'" />
-				<Button @click="toggle(source)">{{ source.active ? "Deactivate" : "Activate" }}</Button>
+				<Button v-if="canWrite" @click="toggle(source)">{{ source.active ? "Deactivate" : "Activate" }}</Button>
 			</span>
 		</div>
 	</div>

@@ -59,12 +59,13 @@ function rows(list) {
 					<div class="mt-1 text-2xl font-semibold text-ink-blue-3">{{ overview.new_leads }}</div>
 				</button>
 				<button class="rounded-xl border bg-surface-white p-4 text-left" @click="emit('open', ['leads'])">
-					<div class="text-sm text-ink-gray-5">Still open</div>
-					<div class="mt-1 text-2xl font-semibold text-ink-amber-3">{{ overview.open_leads }}</div>
+					<div class="text-sm text-ink-gray-5">Marked Lead or Open</div>
+					<div class="mt-1 text-2xl font-semibold text-ink-amber-3">{{ overview.status_lead_or_open }}</div>
 				</button>
 				<button class="rounded-xl border bg-surface-white p-4 text-left" @click="emit('open', ['requirements'])">
 					<div class="text-sm text-ink-gray-5">Service categories in use</div>
-					<div class="mt-1 text-2xl font-semibold text-ink-violet-3">{{ overview.by_category.length }}</div>
+					<div v-if="overview.requirements_report === 'unavailable'" class="mt-1 text-lg font-semibold text-ink-gray-6">Not available</div>
+					<div v-else class="mt-1 text-2xl font-semibold text-ink-violet-3">{{ overview.by_category.length }}</div>
 				</button>
 			</div>
 			<p class="text-sm text-ink-gray-5">{{ overview.follow_up_note }}</p>
@@ -79,8 +80,9 @@ function rows(list) {
 			<div class="grid gap-3 lg:grid-cols-2">
 				<section class="rounded-xl border bg-surface-white p-4">
 					<h3 class="mb-3 text-sm font-semibold text-ink-gray-8">Leads by service category</h3>
-					<p v-if="!overview.by_category.length" class="text-sm text-ink-gray-5">No requirements yet.</p>
-					<div v-for="row in overview.by_category" :key="row.label" class="mb-2 flex items-center justify-between gap-3 text-sm">
+					<p v-if="overview.requirements_report === 'unavailable'" class="text-sm text-ink-gray-6">Certification requirements are not available with your permissions.</p>
+					<p v-else-if="!overview.by_category.length" class="text-sm text-ink-gray-5">No requirements yet.</p>
+					<div v-for="row in overview.by_category || []" :key="row.label" class="mb-2 flex items-center justify-between gap-3 text-sm">
 						<span>{{ row.label }}</span>
 						<Badge theme="blue" :label="String(row.total)" />
 					</div>
