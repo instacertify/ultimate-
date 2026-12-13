@@ -16,6 +16,8 @@ Structural tests run without a Frappe site:
 python -m unittest discover -s instacertify/tests -v
 ```
 
+GitHub Actions runs that command on Python 3.14, the app minimum. A machine that only has an older interpreter can run the same files locally. That local run is not a second supported version.
+
 Installing the app needs a bench with Python 3.14 or newer. That install has not been run here.
 
 ```bash

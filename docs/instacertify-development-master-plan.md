@@ -40,7 +40,7 @@ One custom app, `instacertify`, installed beside ERPNext. `required_apps = ["erp
 
 ERPNext General Ledger, Sales Invoice, and Payment Entry are not the books. Invoiced and collected amounts come from Zoho mirrors.
 
-Python on a Frappe v16.63.0 bench is `>=3.14`, which is what `frappe/utils/boilerplate.py` at tag `v16.63.0` declares. This cloud workspace is Python 3.12.3. The app declares `requires-python >= 3.14`. Structural tests here run on 3.12 and do not install the app.
+Python on a Frappe v16.63.0 bench is `>=3.14`, which is what `frappe/utils/boilerplate.py` at tag `v16.63.0` declares. The app declares `requires-python >= 3.14`. GitHub Actions runs the structural tests on Python 3.14. This cloud workspace is Python 3.12.3, so a local run here uses 3.12 only because that is the interpreter installed. Python 3.12 is not a second CI version. Neither run installs the app.
 
 ## 5. DocTypes and relationships
 
@@ -247,6 +247,7 @@ Stage 1 tests are Python unit tests that load the app's rules and JSON. They do 
 - The workspace links are only the three catalogue DocTypes.
 - CRM, quotation, laboratory, sample, and project DocTypes are absent.
 - `qa-ops/` is absent on this branch.
+- `CertificationServiceProfile.validate` and `ZohoBooksSettings.validate` turn `ProfileLinkRequired` and `SandboxRequired` into `frappe.throw(..., frappe.ValidationError)`. That test stubs `frappe` and does not boot a site.
 
 A later bench run is still required for migrate, role creation, document insert, and permission checks inside Frappe. Those were not run. The QA execution pack remains the release-candidate procedure on the isolated QA server. It has not been executed.
 
