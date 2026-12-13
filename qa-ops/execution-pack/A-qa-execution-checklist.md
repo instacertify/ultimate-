@@ -426,12 +426,16 @@ stat -c '%F %U %a' "$dest"
 sha256sum "$dest"
 test -f "$dest" && test ! -L "$dest" && test -x "$dest" && test "$(stat -c '%U' "$dest")" = root
 mode=$(stat -c '%a' "$dest")
-case "$mode" in *2|*3|*6|*7) echo "world-writable"; exit 1 ;; esac
+mode_value=$((8#$mode))
+if (( (mode_value & 0002) != 0 )); then
+echo "world-writable"
+exit 1
+fi
 ```
 
 Do not run `/opt/instacertify/qa-backup.sh` in this step. If the existing hash differs, stop. Replace it only after the operator writes approval in the INST-01 evidence row, then repeat the `install -m 755 -o root -g root` from a new temp file that again matches `expected`. Do not use any other source file.
 
-- Expected result: `sha256sum` of `/opt/instacertify/qa-backup.sh` prints `fc742d06289128c501a498335a6f495a5a2a37bd892a5a7de44295509fa9e928`. `stat` shows a regular file, owner root, and a mode that is executable and not world-writable (the script rejects modes ending in 2, 3, 6, or 7). The script was not executed.
+- Expected result: `sha256sum` of `/opt/instacertify/qa-backup.sh` prints `fc742d06289128c501a498335a6f495a5a2a37bd892a5a7de44295509fa9e928`. `stat` shows a regular file, owner root, and a mode that is executable and whose other-write bit is clear. The script was not executed.
 - Evidence: The hash line, `stat`, and the operator note that the script was not started. If a different file was already present, the evidence row must contain the old hash and the approval before any replace.
 - Pass/fail: Pass only when the installed hash matches and the stat checks pass. This pack does not perform the install.
 - Recovery if it fails: Leave the destination unchanged. Do not execute the script.
