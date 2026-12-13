@@ -67,7 +67,7 @@ require_runtime() {
   minor=${BASH_VERSINFO[1]}
   [[ "$major" -gt 4 || ( "$major" -eq 4 && "$minor" -ge 4 ) ]] || die "bash 4.4 or newer is required"
   [[ "$(id -u)" -eq 0 ]] || die "root is required"
-  for tool in age git tar gzip sha256sum findmnt df du flock install python3 sudo stat awk date mktemp readlink find grep sort comm cp mv rm chmod chown touch basename dirname blkid mariadb-dump; do
+  for tool in age git tar gzip sha256sum findmnt df du flock install python3 sudo stat awk date mktemp readlink find grep sort comm cp mv rm chmod chown touch basename dirname blkid mariadb mariadb-dump; do
     command -v "$tool" >/dev/null 2>&1 || die "$tool is required"
   done
   [[ -x "$BENCH/env/bin/bench" && -d "$BENCH" && ! -L "$BENCH" ]] || die "bench directory is not usable"
@@ -561,9 +561,20 @@ on_exit() {
 # site_config_backup.json is part of the backup format and still contains db_password.
 # That copy is mode 600, owned by the bench user, and deleted after the age archive is published.
 # Dump flags follow Frappe v16.63.0 take_dump: --single-transaction --quick --lock-tables=false.
-# Routines and events are not requested, matching that dump. Triggers stay at the client default.
+# Procedures, functions, and events are not in that dump.
+# The snapshot is refused when any of those objects exist, so it is not marked usable
+# when the database fingerprint includes an object this dump cannot restore.
+# Triggers stay at the client default and are included.
+assert_dump_covers_database() {
+  local db=$1 routines events
+  [[ "$db" =~ ^[A-Za-z_][A-Za-z0-9_]{0,63}$ ]] || return 1
+  routines=$(mariadb --defaults-file="$MARIADB_CNF" --batch --skip-column-names --default-character-set=utf8mb4 --execute="SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema='${db}' AND routine_type IN ('PROCEDURE','FUNCTION')") || return 1
+  events=$(mariadb --defaults-file="$MARIADB_CNF" --batch --skip-column-names --default-character-set=utf8mb4 --execute="SELECT COUNT(*) FROM information_schema.events WHERE event_schema='${db}'") || return 1
+  [[ "$routines" == "0" && "$events" == "0" ]]
+}
 write_site_snapshot() {
   local db prefix work err dump_rc gzip_rc
+  local -a pipeline_status=()
   local dbfile conffile pubfile privfile
   [[ -f "$MARIADB_CNF" && ! -L "$MARIADB_CNF" && "$(stat -c '%U' "$MARIADB_CNF")" == "root" ]] || die "mariadb client config is absent"
   case "$(stat -c '%a' "$MARIADB_CNF")" in
@@ -579,6 +590,7 @@ if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}",
 sys.stdout.write(name)
 PY
 ) || die "site database name is invalid"
+  assert_dump_covers_database "$db" || die "procedures, functions, or events cannot be restored"
   prefix=$(date -u +%Y%m%d_%H%M%S)-$SITE
   [[ "$prefix" =~ ^[0-9]{8}_[0-9]{6}-qa\.instacertify\.internal$ ]] || die "snapshot prefix is invalid"
   dbfile=$SITE_BACKUPS/$prefix-database.sql.gz
@@ -595,9 +607,13 @@ PY
   chmod 600 "$err"
   set +e
   mariadb-dump --defaults-file="$MARIADB_CNF" --single-transaction --quick --lock-tables=false --default-character-set=utf8mb4 --skip-comments "$db" 2>"$err" | gzip -c > "$work/database.sql.gz"
-  dump_rc=${PIPESTATUS[0]}
-  gzip_rc=${PIPESTATUS[1]}
+  pipeline_status=("${PIPESTATUS[@]}")
   set -e
+  if [[ "${#pipeline_status[@]}" -ne 2 ]]; then
+    die "database snapshot failed"
+  fi
+  dump_rc=${pipeline_status[0]}
+  gzip_rc=${pipeline_status[1]}
   if [[ "$dump_rc" -ne 0 || "$gzip_rc" -ne 0 ]]; then
     die "database snapshot failed"
   fi

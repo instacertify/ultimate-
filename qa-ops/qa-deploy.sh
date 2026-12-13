@@ -32,6 +32,7 @@ readonly HISTORY=$STATE_DIR/operation.history
 readonly LOCK_FILE=$STATE_DIR/ops.lock
 readonly WORKER_INTENT=$STATE_DIR/worker-intent.list
 readonly MDL_RECORD=$STATE_DIR/mdl-instrument.record
+readonly GRANT_SNAPSHOT=$STATE_DIR/grant-snapshot
 finished=0
 work_started=0
 skip_recovery=0
@@ -400,6 +401,10 @@ reconcile_mdl_instrument() {
 # Result frames are a ROWS count, that many data lines, then an END line.
 # Data lines are never read as the terminator, so a matching row cannot shorten the digest.
 # A short, extra, or malformed frame fails and writes no digest.
+# Table values are not hashed from tab-separated text. SQL NULL is a separate marker.
+# Every other value is length-delimited hex, and each row is streamed into the digest.
+# SHOW CREATE is one batch line because it cannot be placed in a subquery.
+# That line uses a strict escape parser. An unknown escape or a short frame fails closed.
 db_fingerprint() {
   reconcile_mdl_instrument
   python3 - "$SITE_CONFIG" "$MARIADB_CNF" "$MDL_RECORD" <<'PY'
@@ -549,6 +554,158 @@ def one(sql, timeout=120):
     if len(rows) != 1:
         fail()
     return rows[0]
+def parse_batch_fields(text):
+    fields = []
+    index = 0
+    size = len(text)
+    escapes = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", "0": "\0", "Z": "\x1a"}
+    while True:
+        if index < size and text[index] == "\\" and index + 1 < size and text[index + 1] == "N" and (index + 2 == size or text[index + 2] == "\t"):
+            fields.append(None)
+            index += 2
+        else:
+            chars = []
+            while index < size and text[index] != "\t":
+                if text[index] != "\\":
+                    chars.append(text[index])
+                    index += 1
+                    continue
+                if index + 1 >= size or text[index + 1] not in escapes:
+                    fail()
+                chars.append(escapes[text[index + 1]])
+                index += 2
+            try:
+                fields.append("".join(chars).encode("utf-8"))
+            except UnicodeDecodeError:
+                fail()
+        if index == size:
+            break
+        if text[index] != "\t":
+            fail()
+        index += 1
+        if index == size:
+            fields.append(b"")
+            break
+    if not fields:
+        fail()
+    return fields
+def parse_encoded_fields(line, count):
+    if not isinstance(count, int) or count < 1:
+        fail()
+    fields = []
+    index = 0
+    size = len(line)
+    while len(fields) < count:
+        if index >= size:
+            fail()
+        mark = line[index]
+        if mark == "N":
+            fields.append(None)
+            index += 1
+            continue
+        if mark != "H":
+            fail()
+        index += 1
+        colon = line.find(":", index)
+        if colon <= index:
+            fail()
+        length_text = line[index:colon]
+        if not re.fullmatch(r"[0-9]+", length_text) or len(length_text) > 9:
+            fail()
+        if length_text != "0" and length_text.startswith("0"):
+            fail()
+        length = int(length_text)
+        if length % 2 != 0:
+            fail()
+        start = colon + 1
+        end = start + length
+        if end > size:
+            fail()
+        hex_text = line[start:end]
+        if not re.fullmatch(r"[0-9A-F]*", hex_text):
+            fail()
+        try:
+            fields.append(bytes.fromhex(hex_text))
+        except ValueError:
+            fail()
+        index = end
+    if index != size:
+        fail()
+    return fields
+def add_fields(digest, fields):
+    if not fields:
+        fail()
+    digest.update(b"F")
+    digest.update(str(len(fields)).encode("ascii"))
+    digest.update(b"\0")
+    for field in fields:
+        if field is None:
+            digest.update(b"N\0")
+            continue
+        if not isinstance(field, bytes):
+            fail()
+        digest.update(b"B")
+        digest.update(str(len(field)).encode("ascii"))
+        digest.update(b"\0")
+        digest.update(field)
+        digest.update(b"\0")
+def normalize_schema(fields):
+    if not fields:
+        fail()
+    normalized = []
+    for field in fields:
+        if field is None:
+            normalized.append(None)
+            continue
+        try:
+            text = field.decode("utf-8")
+        except UnicodeDecodeError:
+            fail()
+        text = re.sub(r" AUTO_INCREMENT=\d+", "", text)
+        normalized.append(text.encode("utf-8"))
+    return normalized
+def meta_fields(line, count):
+    fields = parse_batch_fields(line)
+    if len(fields) != count or any(field is None for field in fields):
+        fail()
+    decoded = []
+    for field in fields:
+        try:
+            decoded.append(field.decode("utf-8"))
+        except UnicodeDecodeError:
+            fail()
+    return decoded
+def field_sql(column):
+    quoted = quote(column)
+    return "IF(" + quoted + " IS NULL, 'N', CONCAT('H', CHAR_LENGTH(HEX(" + quoted + ")), ':', HEX(" + quoted + ")))"
+def encoded_select(table, columns, order_cols):
+    if not columns or not order_cols:
+        fail()
+    pieces = [field_sql(column) for column in columns]
+    order = []
+    for column in order_cols:
+        quoted = quote(column)
+        order.append("(" + quoted + " IS NULL)")
+        order.append("HEX(" + quoted + ")")
+    return "SELECT CONCAT(" + ",".join(pieces) + ") FROM " + quote(table) + " ORDER BY " + ",".join(order)
+def stream_encoded(digest, sql, column_count, timeout):
+    token = os.urandom(24).hex()
+    body = statement(sql)
+    send("SELECT 'ROWS', COUNT(*) FROM (" + body + ") AS qa_rows")
+    send(body)
+    send("SELECT 'END', '" + token + "'")
+    proc.stdin.flush()
+    header = read_line(timeout)
+    match = re.fullmatch(r"ROWS\t([0-9]+)", header)
+    if not match:
+        fail()
+    count = int(match.group(1))
+    seen = 0
+    while seen < count:
+        fields = parse_encoded_fields(read_line(timeout), column_count)
+        add_fields(digest, fields)
+        seen += 1
+    read_end(timeout, token)
 try:
     if one("SELECT DATABASE()") != db:
         fail()
@@ -580,30 +737,29 @@ try:
     if one("SELECT DATABASE()") != db:
         fail()
     digest = hashlib.sha256()
-    digest.update(b"COVERAGE\0v2-framed,innodb-base-table,view,procedure,function,trigger,event\0")
+    digest.update(b"COVERAGE\0v3-encoded,innodb-base-table,view,procedure,function,trigger,event\0")
     tables = []
     for line in sql_rows("SELECT table_name, engine FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type='BASE TABLE' ORDER BY table_name"):
-        table, engine = line.split("\t")
+        table, engine = meta_fields(line, 2)
         if engine.upper() != "INNODB":
             fail()
         tables.append(table)
     for table in tables:
-        pk = sql_rows("SELECT column_name FROM information_schema.key_column_usage WHERE table_schema=DATABASE() AND table_name=" + sql_string(table) + " AND constraint_name='PRIMARY' ORDER BY ordinal_position")
-        cols = sql_rows("SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=" + sql_string(table) + " ORDER BY ordinal_position")
-        if not cols:
+        pk = []
+        for line in sql_rows("SELECT column_name FROM information_schema.key_column_usage WHERE table_schema=DATABASE() AND table_name=" + sql_string(table) + " AND constraint_name='PRIMARY' ORDER BY ordinal_position"):
+            pk.extend(meta_fields(line, 1))
+        cols = []
+        for line in sql_rows("SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=" + sql_string(table) + " ORDER BY ordinal_position"):
+            cols.extend(meta_fields(line, 1))
+        if not cols or len(set(cols)) != len(cols):
             fail()
         order_cols = pk + [col for col in cols if col not in pk]
-        schema = sql_show("SHOW CREATE TABLE " + quote(table), 300)
-        schema = re.sub(r" AUTO_INCREMENT=\d+", "", schema)
+        shown = sql_show("SHOW CREATE TABLE " + quote(table), 300)
         digest.update(b"TABLE\0")
         digest.update(table.encode())
         digest.update(b"\0")
-        digest.update(schema.encode())
-        digest.update(b"\0")
-        order = ", ".join("HEX(" + quote(col) + ")" for col in order_cols)
-        for row in sql_rows("SELECT * FROM " + quote(table) + " ORDER BY " + order, 3600):
-            digest.update(row.encode())
-            digest.update(b"\n")
+        add_fields(digest, normalize_schema(parse_batch_fields(shown)))
+        stream_encoded(digest, encoded_select(table, cols, order_cols), len(cols), 3600)
         digest.update(b"\0")
     for kind, sql in (
         ("VIEW", "SELECT table_name FROM information_schema.views WHERE table_schema=DATABASE() ORDER BY table_name"),
@@ -612,15 +768,16 @@ try:
         ("TRIGGER", "SELECT trigger_name FROM information_schema.triggers WHERE trigger_schema=DATABASE() ORDER BY trigger_name"),
         ("EVENT", "SELECT event_name FROM information_schema.events WHERE event_schema=DATABASE() ORDER BY event_name"),
     ):
-        for obj in sql_rows(sql):
+        names = []
+        for line in sql_rows(sql):
+            names.extend(meta_fields(line, 1))
+        for obj in names:
             shown = sql_show("SHOW CREATE " + kind + " " + quote(obj), 300)
             digest.update(kind.encode())
             digest.update(b"\0")
             digest.update(obj.encode())
             digest.update(b"\0")
-            digest.update(shown.encode())
-            digest.update(b"\n")
-            digest.update(b"\0")
+            add_fields(digest, normalize_schema(parse_batch_fields(shown)))
     confirm_lock()
     if proc.poll() is not None:
         fail()
@@ -973,12 +1130,149 @@ fail_closed() {
   printf '%s\n' "$kind" >&2
   return 1
 }
+assert_objects_restorable() {
+  local db routines events
+  db=$(site_db_name) || return 1
+  routines=$(mariadb --defaults-file="$MARIADB_CNF" --batch --skip-column-names --default-character-set=utf8mb4 --execute="SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema='${db}' AND routine_type IN ('PROCEDURE','FUNCTION')") || return 1
+  events=$(mariadb --defaults-file="$MARIADB_CNF" --batch --skip-column-names --default-character-set=utf8mb4 --execute="SELECT COUNT(*) FROM information_schema.events WHERE event_schema='${db}'") || return 1
+  [[ "$routines" == "0" && "$events" == "0" ]]
+}
+# Original database grants are written to the recovery state directory before DROP DATABASE.
+# The file is root-owned mode 600, synced before the drop, and is not a plaintext scratch file.
+# restore-test, rollback, deploy, and recovery reuse that file. They do not read grants again
+# after DROP, because the original database grants are already gone and /run does not survive reboot.
+# Replay sends those same statements. Repeating them does not add privileges.
+# The file is removed only after complete, rolled-back, or recovered has been flushed.
+grant_snapshot_valid() {
+  local mode=$1 db=${2:-} user=${3:-}
+  [[ "$mode" == "binding" || "$mode" == "extract" ]] || return 1
+  [[ -f "$GRANT_SNAPSHOT" && ! -L "$GRANT_SNAPSHOT" ]] || return 1
+  [[ "$(stat -c '%u:%a' "$GRANT_SNAPSHOT")" == "0:600" ]] || return 1
+  [[ -n "${OP[operation]}" && "${OP[site]}" == "$SITE" && -n "${OP[safety_backup]}" ]] || return 1
+  [[ "${OP[operation]}" != *$'\n'* && "${OP[safety_backup]}" != *$'\n'* && "$db" != *$'\n'* && "$user" != *$'\n'* ]] || return 1
+  python3 - "$GRANT_SNAPSHOT" "$mode" "${OP[operation]}" "$SITE" "${OP[safety_backup]}" "$db" "$user" <<'PY'
+import hashlib, os, re, stat, sys
+if len(sys.argv) != 8:
+    raise SystemExit(1)
+path, mode, operation, site, safety, db_name, db_user = sys.argv[1:]
+if mode not in ("binding", "extract"):
+    raise SystemExit(1)
+info = os.lstat(path)
+if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+    raise SystemExit(1)
+if info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o600:
+    raise SystemExit(1)
+raw = open(path, "rb").read()
+if b"\0" in raw or not raw.endswith(b"\n"):
+    raise SystemExit(1)
+try:
+    text = raw.decode("utf-8")
+except UnicodeDecodeError:
+    raise SystemExit(1)
+marker = "\nBEGIN GRANTS\n"
+index = text.find(marker)
+if index < 0 or text.find(marker, index + 1) >= 0:
+    raise SystemExit(1)
+header = text[:index]
+body = text[index + len(marker):]
+keys = []
+values = {}
+for line in header.split("\n"):
+    if line == "" or line.count("=") < 1:
+        raise SystemExit(1)
+    key, value = line.split("=", 1)
+    if key in values or value == "":
+        raise SystemExit(1)
+    keys.append(key)
+    values[key] = value
+expected = ["operation", "site", "safety_backup", "db_name", "db_user", "grant_sha256"]
+if keys != expected:
+    raise SystemExit(1)
+if not re.fullmatch(r"[0-9a-f]{64}", values["grant_sha256"]):
+    raise SystemExit(1)
+if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", values["db_name"]):
+    raise SystemExit(1)
+if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", values["db_user"]):
+    raise SystemExit(1)
+if values["operation"] != operation or values["site"] != site or values["safety_backup"] != safety:
+    raise SystemExit(1)
+if mode == "extract" and (values["db_name"] != db_name or values["db_user"] != db_user):
+    raise SystemExit(1)
+if hashlib.sha256(body.encode("utf-8")).hexdigest() != values["grant_sha256"]:
+    raise SystemExit(1)
+if not body.endswith("\n") or "\n\n" in body or "IDENTIFIED" in body.upper():
+    raise SystemExit(1)
+lines = body[:-1].split("\n")
+if len(lines) < 2 or lines[-1] != "FLUSH PRIVILEGES;":
+    raise SystemExit(1)
+for line in lines[:-1]:
+    if not line.startswith("GRANT ") or not line.endswith(";"):
+        raise SystemExit(1)
+    if ";" in line[:-1] or "--" in line or "\\" in line or "IDENTIFIED" in line.upper():
+        raise SystemExit(1)
+if mode == "extract":
+    sys.stdout.buffer.write(body.encode("utf-8"))
+PY
+}
+publish_grant_snapshot() {
+  local body=$1 db=$2 user=$3 sha tmp
+  [[ -f "$body" && ! -L "$body" ]] || return 1
+  [[ ! -e "$GRANT_SNAPSHOT" && ! -L "$GRANT_SNAPSHOT" ]] || return 1
+  [[ "$db" =~ ^[A-Za-z_][A-Za-z0-9_]{0,63}$ && "$user" =~ ^[A-Za-z_][A-Za-z0-9_]{0,63}$ ]] || return 1
+  [[ -n "${OP[operation]}" && "${OP[site]}" == "$SITE" && -n "${OP[safety_backup]}" ]] || return 1
+  [[ "${OP[operation]}" != *$'\n'* && "${OP[safety_backup]}" != *$'\n'* ]] || return 1
+  sha=$(sha256sum -- "$body" | awk 'NR==1 { print $1 }') || return 1
+  is_sha256 "$sha" || return 1
+  tmp=$(mktemp "$GRANT_SNAPSHOT.tmp.XXXXXX") || return 1
+  chmod 600 "$tmp" || { rm -f -- "$tmp"; return 1; }
+  {
+    printf 'operation=%s\n' "${OP[operation]}"
+    printf 'site=%s\n' "$SITE"
+    printf 'safety_backup=%s\n' "${OP[safety_backup]}"
+    printf 'db_name=%s\n' "$db"
+    printf 'db_user=%s\n' "$user"
+    printf 'grant_sha256=%s\n' "$sha"
+    printf 'BEGIN GRANTS\n'
+    cat -- "$body"
+  } > "$tmp" || { rm -f -- "$tmp"; return 1; }
+  sync_file "$tmp"
+  mv -f -- "$tmp" "$GRANT_SNAPSHOT" || { rm -f -- "$tmp"; return 1; }
+  chmod 600 "$GRANT_SNAPSHOT" || return 1
+  chown root:root "$GRANT_SNAPSHOT" || return 1
+  sync_file "$GRANT_SNAPSHOT"
+  sync_file "$STATE_DIR"
+  grant_snapshot_valid extract "$db" "$user" >/dev/null || return 1
+}
+retire_grant_snapshot() {
+  [[ ! -e "$GRANT_SNAPSHOT" && ! -L "$GRANT_SNAPSHOT" ]] && return 0
+  case "${OP[status]}" in
+    complete|rolled-back|recovered) ;;
+    *) return 1 ;;
+  esac
+  grant_snapshot_valid binding || return 1
+  rm -f -- "$GRANT_SNAPSHOT" || return 1
+  sync_file "$STATE_DIR"
+}
 restore_sql() {
-  local sql=$1 db user host grant outfile raw rc
+  local sql=$1 db user host grant outfile raw rc replay
   local -a hosts=()
   [[ -f "$sql" && ! -L "$sql" ]] || return 1
+  assert_objects_restorable || return 1
   db=$(site_db_name) || return 1
   user=$(site_db_user) || return 1
+  [[ -n "${OP[operation]}" && "${OP[site]}" == "$SITE" && -n "${OP[safety_backup]}" ]] || return 1
+  [[ "${OP[operation]}" != *$'\n'* && "${OP[safety_backup]}" != *$'\n'* ]] || return 1
+  if [[ -e "$GRANT_SNAPSHOT" || -L "$GRANT_SNAPSHOT" ]]; then
+    replay=$(mktemp "$STATE_DIR/grant-replay.XXXXXX") || return 1
+    chmod 600 "$replay" || { rm -f -- "$replay"; return 1; }
+    if ! grant_snapshot_valid extract "$db" "$user" >"$replay"; then
+      rm -f -- "$replay"
+      return 1
+    fi
+  else
+    # This capture runs only while MariaDB still has the original database grants.
+    # IDENTIFIED clauses are removed. Grants on other databases are not replayed.
+    # GRANT ALL is kept only when the captured statement already said so.
   outfile=$(mktemp "$STATE_DIR/db-hosts.XXXXXX")
   chmod 600 "$outfile"
   set +e
@@ -993,10 +1287,10 @@ restore_sql() {
   done < "$outfile"
   rm -f -- "$outfile"
   [[ "${#hosts[@]}" -ge 1 ]] || return 1
-  # Database grants are snapshotted before DROP and replayed afterwards.
+  # These /run files are scratch. The sanitized statements are copied to the durable snapshot and synced before DROP DATABASE.
   # Only privileges on this site database are replayed. Global grants are not changed.
   # IDENTIFIED clauses are discarded so the account password is not rewritten.
-  # GRANT ALL is replayed only when the captured grant already said so.
+  # GRANT ALL is replayed only when the captured statement already said so.
   grant=$(mktemp "$RUN_DIR/db-grant.XXXXXX")
   chmod 600 "$grant"
   add_plaintext "$grant" || { rm -f -- "$grant"; return 1; }
@@ -1098,10 +1392,34 @@ PY
     rm -f -- "$raw" || return 1
     drop_plaintext "$raw" || return 1
   done
-  [[ -s "$grant" ]] || return 1
-  if grep -q -i 'IDENTIFIED' "$grant"; then return 1; fi
+  if [[ ! -s "$grant" ]] || grep -q -i 'IDENTIFIED' "$grant"; then
+    rm -f -- "$grant"
+    drop_plaintext "$grant" || true
+    return 1
+  fi
   printf 'FLUSH PRIVILEGES;\n' >> "$grant"
-  mariadb --defaults-file="$MARIADB_CNF" --batch --skip-column-names --default-character-set=utf8mb4 --execute="DROP DATABASE IF EXISTS \`$db\`; CREATE DATABASE \`$db\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" || return 1
+    if ! publish_grant_snapshot "$grant" "$db" "$user"; then
+      rm -f -- "$grant"
+      drop_plaintext "$grant" || true
+      return 1
+    fi
+    rm -f -- "$grant" || return 1
+    drop_plaintext "$grant" || return 1
+    replay=$(mktemp "$STATE_DIR/grant-replay.XXXXXX") || return 1
+    chmod 600 "$replay" || { rm -f -- "$replay"; return 1; }
+    if ! grant_snapshot_valid extract "$db" "$user" >"$replay"; then
+      rm -f -- "$replay"
+      return 1
+    fi
+  fi
+  [[ -s "$replay" ]] || { rm -f -- "$replay"; return 1; }
+  if grep -q -i 'IDENTIFIED' "$replay"; then
+    rm -f -- "$replay"
+    return 1
+  fi
+  sync_file "$GRANT_SNAPSHOT"
+  sync_file "$STATE_DIR"
+  mariadb --defaults-file="$MARIADB_CNF" --batch --skip-column-names --default-character-set=utf8mb4 --execute="DROP DATABASE IF EXISTS \`$db\`; CREATE DATABASE \`$db\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" || { rm -f -- "$replay"; return 1; }
   gzip -cd -- "$sql" | python3 -c '
 import re, sys
 sandbox = re.compile(br"/\*M?!999999- enable the sandbox mode \*/")
@@ -1113,10 +1431,9 @@ while True:
     if sandbox.search(line) or definer.search(line):
         continue
     sys.stdout.buffer.write(line)
-' | mariadb --defaults-file="$MARIADB_CNF" --batch --binary-mode --one-database --default-character-set=utf8mb4 --database="$db" || return 1
-  mariadb --defaults-file="$MARIADB_CNF" --batch --binary-mode --default-character-set=utf8mb4 < "$grant" || return 1
-  rm -f -- "$grant" || return 1
-  drop_plaintext "$grant" || return 1
+' | mariadb --defaults-file="$MARIADB_CNF" --batch --binary-mode --one-database --default-character-set=utf8mb4 --database="$db" || { rm -f -- "$replay"; return 1; }
+  mariadb --defaults-file="$MARIADB_CNF" --batch --binary-mode --default-character-set=utf8mb4 < "$replay" || { rm -f -- "$replay"; return 1; }
+  rm -f -- "$replay" || return 1
 }
 # Restored ownership is the bench user and its group.
 # setuid, setgid, and sticky bits are never applied.
@@ -1412,6 +1729,7 @@ verify_heads() {
   fi
 }
 checkout_from_commit() {
+  assert_objects_restorable || return 1
   if [[ "$(git_head "$APP_DIR")" != "${OP[from_commit]}" ]]; then
     git_app checkout --detach "${OP[from_commit]}" || return 1
   fi
@@ -1484,6 +1802,7 @@ recover_site() {
   OP[maintenance]=0
   OP[hold_maintenance]=0
   flush_op || { recovering=0; return 1; }
+  retire_grant_snapshot || { recovering=0; return 1; }
   recovering=0
 }
 on_exit() {
@@ -1509,6 +1828,9 @@ main() {
   [[ "${1:-}" == "--confirm" && -n "${2:-}" ]] || die "usage: qa-deploy.sh --confirm <commit>"
   resolve_confirm "$2"
   [[ ! -s "$PLAINTEXT_LIST" && ! -f "$ATTEMPT_RECORD" ]] || die "backup-partial-present"
+  if [[ ! -f "$OP_RECORD" && ( -e "$GRANT_SNAPSHOT" || -L "$GRANT_SNAPSHOT" ) ]]; then
+    die "grant snapshot is not bound to an operation record"
+  fi
   if [[ -f "$OP_RECORD" ]]; then
     load_op || die "operation record is unreadable"
     case "${OP[status]}" in
@@ -1525,12 +1847,15 @@ main() {
       prepared)
         die "an unfinished site operation is recorded"
         ;;
-      complete|rolled-back|recovered) ;;
+      complete|rolled-back|recovered)
+        retire_grant_snapshot || die "grant snapshot was not removed"
+        ;;
       *) die "an unfinished site operation is recorded" ;;
     esac
   fi
   head=$(git_head "$APP_DIR")
   if [[ "$head" == "$TARGET" ]]; then skip_recovery=1; printf '%s\n' "deploy-not-needed" >&2; exit 1; fi
+  assert_objects_restorable || die "procedures, functions, or events cannot be restored"
   require_program_roles || die "supervisor programs are not all running"
   frappe_commit=$(git_head "$FRAPPE_DIR")
   erpnext_commit=$(git_head "$ERPNEXT_DIR")
@@ -1580,16 +1905,20 @@ main() {
   [[ "$(record_get "$safety" frappe_commit)" == "$frappe_commit" ]] || die "safety backup does not match frappe"
   [[ "$(record_get "$safety" erpnext_commit)" == "$erpnext_commit" ]] || die "safety backup does not match erpnext"
   OP[safety_backup]=$safety
+  assert_objects_restorable || die "procedures, functions, or events cannot be restored"
   OP[code_changed]=1
   OP[phase]=code-checkout
   flush_op
+  assert_objects_restorable || die "procedures, functions, or events cannot be restored"
   git_app checkout --detach "$TARGET"
   [[ "$(git_head "$APP_DIR")" == "$TARGET" ]] || die "instacertify checkout did not verify"
   [[ "$(git_head "$FRAPPE_DIR")" == "$frappe_commit" && "$(git_head "$ERPNEXT_DIR")" == "$erpnext_commit" ]] || die "core checkout changed"
   build_app
+  assert_objects_restorable || die "procedures, functions, or events cannot be restored"
   OP[database_changed]=1
   OP[phase]=migrate
   flush_op
+  assert_objects_restorable || die "procedures, functions, or events cannot be restored"
   sudo -u "$BENCH_USER" -H --chdir="$BENCH" "$BENCH/env/bin/bench" --site "$SITE" migrate
   assert_database_readable
   OP[phase]=verified
@@ -1610,6 +1939,7 @@ main() {
   OP[maintenance]=0
   OP[hold_maintenance]=0
   flush_op
+  retire_grant_snapshot || die "grant snapshot was not removed"
   append_history
   printf 'deploy-ok %s\n' "$TARGET"
   finished=1
