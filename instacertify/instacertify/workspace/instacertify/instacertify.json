@@ -1,7 +1,7 @@
 {
  "app": "instacertify",
  "charts": [],
- "content": "[{\"id\": \"stage1masters\", \"type\": \"card\", \"data\": {\"card_name\": \"Masters\", \"col\": 12}}]",
+ "content": "[{\"id\": \"stage1heading\", \"type\": \"header\", \"data\": {\"text\": \"Certification catalogue\", \"col\": 12}}, {\"id\": \"stage1intro\", \"type\": \"paragraph\", \"data\": {\"text\": \"Service categories, standards, and certification service profiles for Instacertify Labs. Accounting remains in Zoho Books.\", \"col\": 12}}, {\"id\": \"stage1masters\", \"type\": \"card\", \"data\": {\"card_name\": \"Masters\", \"col\": 12}}]",
  "creation": "2026-12-13 07:45:00",
  "custom_blocks": [],
  "doctype": "Workspace",
@@ -50,7 +50,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-13 07:45:00.000000",
+ "modified": "2026-12-13 09:30:00.000000",
  "modified_by": "Administrator",
  "module": "Instacertify",
  "name": "Instacertify",

@@ -1,0 +1,146 @@
+/* Instacertify Desk brand. Loaded after the framework bundles. Does not replace Desk. */
+
+body {
+	--insta-primary: #065275;
+	--insta-primary-dark: #043c56;
+	--insta-primary-subtle: #e6f1f5;
+	--insta-accent: #ef6b20;
+	--insta-background: #f7fafa;
+	--insta-surface: #ffffff;
+	--insta-text: #17212b;
+	--insta-text-secondary: #5f5c73;
+	--insta-border: #e2e8ec;
+	background: #f7fafa;
+	color: #17212b;
+	font-family: Inter, "Segoe UI", sans-serif;
+}
+
+.body-sidebar,
+.body-sidebar-container {
+	background: #f7fafa;
+}
+
+.standard-sidebar-item .item-anchor {
+	color: #17212b;
+}
+
+.standard-sidebar-item.active-sidebar {
+	background: #e6f1f5;
+	box-shadow: inset 3px 0 0 #ef6b20;
+}
+
+.standard-sidebar-item.active-sidebar .item-anchor {
+	color: #065275;
+	font-weight: 600;
+}
+
+.section-break {
+	color: #5f5c73 !important;
+}
+
+.body-sidebar .standard-sidebar-item .item-anchor,
+.body-sidebar .standard-sidebar-item .sidebar-item-label {
+	overflow: visible;
+	text-overflow: unset;
+	white-space: normal;
+}
+
+.body-sidebar .standard-sidebar-item .item-anchor {
+	height: auto;
+	min-height: 28px;
+	padding-top: 4px;
+	padding-bottom: 4px;
+}
+
+.page-head,
+.layout-main-section,
+.layout-main {
+	background: #f7fafa;
+}
+
+.page-head .title-text,
+.page-title,
+.page-title .title-text,
+.page-head h3,
+.page-title h3 {
+	color: #065275;
+	letter-spacing: -0.02em;
+}
+
+#brand-logo,
+.navbar img.app-logo {
+	height: 32px;
+	width: auto;
+	max-width: 220px;
+	object-fit: contain;
+	background: transparent;
+}
+
+.desktop-icon .icon-container {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: transparent;
+}
+
+.desktop-icon img.app-icon {
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+	object-position: center;
+	background: transparent;
+}
+
+/* The desktop slot is square. Keep the wide wordmark at its own ratio instead of squeezing it. */
+.desktop-icon:has(img[alt="Instacertify"]) .icon-container {
+	width: 168px;
+	height: 36px;
+}
+
+.desktop-icon:has(img[alt="Instacertify"]) img.app-icon {
+	width: auto;
+	height: 28px;
+	max-width: none;
+}
+
+.es-button[data-variant="solid"]:not([data-theme="red"]) {
+	--bt-solid-bg: #065275;
+	--bt-solid-bg-hover: #043c56;
+	--bt-solid-bg-active: #043c56;
+	--bt-solid-fg: #ffffff;
+}
+
+.form-control:focus,
+.frappe-control input:focus,
+.frappe-control textarea:focus,
+.frappe-control select:focus {
+	border-color: #065275;
+	box-shadow: 0 0 0 3px #e6f1f5;
+}
+
+.list-row-container {
+	border-color: #e2e8ec;
+}
+
+.list-row-container:hover {
+	background: #e6f1f5;
+}
+
+.widget.shortcut-widget-box a,
+.links-widget-box .link-item a,
+.widget .link-content a,
+.ce-block a {
+	color: #065275;
+}
+
+.widget.header span,
+.ce-header {
+	color: #065275;
+}
+
+.widget.links-widget-box,
+.shortcut-widget-box {
+	border: 1px solid #e2e8ec;
+	border-radius: 12px;
+	background: #ffffff;
+}

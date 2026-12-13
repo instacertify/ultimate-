@@ -1,0 +1,241 @@
+/* Instacertify login. Palette tokens are the brand colours from the stage 1.5 brief. */
+
+.insta-login {
+	--insta-primary: #065275;
+	--insta-primary-dark: #043c56;
+	--insta-primary-light: #0b6b91;
+	--insta-primary-subtle: #e6f1f5;
+	--insta-accent: #ef6b20;
+	--insta-accent-dark: #d95712;
+	--insta-accent-light: #fff0e5;
+	--insta-secondary: #5f5c73;
+	--insta-background: #f7fafa;
+	--insta-surface: #ffffff;
+	--insta-supporting: #6e9db1;
+	--insta-text: #17212b;
+	--insta-text-secondary: #5f5c73;
+	--insta-text-muted: #84919b;
+	--insta-border: #e2e8ec;
+	min-height: 100vh;
+	display: grid;
+	grid-template-columns: minmax(0, 1.08fr) minmax(340px, 0.92fr);
+	background: var(--insta-background);
+	font-family: Inter, "Segoe UI", sans-serif;
+	color: var(--insta-text);
+}
+
+body:has(.insta-login) {
+	background: #f7fafa;
+	margin: 0;
+}
+
+body:has(.insta-login) .page-content-wrapper,
+body:has(.insta-login) .page_content,
+body:has(.insta-login) main {
+	min-height: 100vh;
+	max-width: none;
+	width: 100%;
+	margin: 0;
+	padding: 0;
+}
+
+body:has(.insta-login) .page-breadcrumbs,
+body:has(.insta-login) .page-header-wrapper,
+body:has(.insta-login) .page-footer,
+body:has(.insta-login) .web-footer {
+	display: none;
+}
+
+.insta-login__brand {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	padding: 72px 72px 72px 80px;
+	background:
+		radial-gradient(ellipse at 0% 100%, #fff0e5 0%, transparent 52%),
+		radial-gradient(ellipse at 90% 0%, #e6f1f5 0%, #f7fafa 62%);
+	overflow: hidden;
+}
+
+.insta-login__brand::before {
+	content: "";
+	position: absolute;
+	inset: 0 auto 0 0;
+	width: 6px;
+	background: #065275;
+}
+
+.insta-login__logo {
+	display: block;
+	height: 52px;
+	width: auto;
+	max-width: 100%;
+	margin: 0 0 36px;
+	background: transparent;
+	border: 0;
+	box-shadow: none;
+	object-fit: contain;
+	object-position: left center;
+}
+
+.insta-login__brand h1 {
+	max-width: 14ch;
+	margin: 0 0 18px;
+	color: #065275;
+	font-size: 44px;
+	font-weight: 650;
+	letter-spacing: -0.03em;
+	line-height: 1.12;
+}
+
+.insta-login__brand p {
+	max-width: 38ch;
+	margin: 0;
+	color: #5f5c73;
+	font-size: 18px;
+	line-height: 1.55;
+}
+
+.insta-login__rule {
+	width: 72px;
+	height: 3px;
+	margin: 28px 0 0;
+	border: 0;
+	border-radius: 999px;
+	background: #ef6b20;
+}
+
+.insta-login__stage {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 40px 32px;
+	background: #f7fafa;
+}
+
+.insta-login .for-login,
+.insta-login .for-forgot,
+.insta-login .for-signup,
+.insta-login .for-email-login,
+.insta-login .for-login-with-email-link {
+	width: min(100%, 440px);
+}
+
+.insta-login .page-card {
+	width: 100%;
+	max-width: 440px;
+	min-height: 0;
+	margin: 0;
+	padding: 32px;
+	border: 1px solid #e2e8ec;
+	border-radius: 18px;
+	background: #ffffff;
+	box-shadow: 0 18px 50px rgba(6, 82, 117, 0.08);
+}
+
+.insta-login .page-card-head h2,
+.insta-login .page-card-head h4 {
+	margin: 0;
+	color: #17212b;
+	font-size: 22px;
+	font-weight: 650;
+	letter-spacing: -0.02em;
+}
+
+.insta-login .page-card-subtitle {
+	color: #5f5c73;
+	font-size: 14px;
+	line-height: 1.5;
+}
+
+.insta-login label {
+	color: #5f5c73;
+	font-size: 13px;
+	font-weight: 600;
+	letter-spacing: 0.01em;
+}
+
+.insta-login input[type="text"],
+.insta-login input[type="email"],
+.insta-login input[type="password"] {
+	height: 46px;
+	padding: 10px 14px;
+	border: 1px solid #e2e8ec;
+	border-radius: 10px;
+	background: #ffffff;
+	color: #17212b;
+	font-size: 15px;
+}
+
+.insta-login input:focus {
+	border-color: #065275;
+	outline: 0;
+	box-shadow: 0 0 0 3px #e6f1f5;
+}
+
+.insta-login .page-card-actions .es-button[data-variant="solid"] {
+	height: 48px;
+	border-radius: 10px;
+	background: #ef6b20;
+	color: #17212b;
+	font-size: 16px;
+	font-weight: 700;
+	letter-spacing: 0.01em;
+}
+
+.insta-login .page-card-actions .es-button[data-variant="solid"]:hover {
+	background: #ef6b20;
+	color: #17212b;
+	box-shadow: inset 0 0 0 2px #d95712;
+}
+
+.insta-login a {
+	color: #065275;
+	font-weight: 600;
+	text-decoration: none;
+}
+
+.insta-login a:hover {
+	color: #043c56;
+}
+
+.insta-login .sign-up-message,
+.insta-login .sign-up-message a {
+	color: #5f5c73;
+}
+
+.insta-login .field-error {
+	color: #d64545;
+}
+
+@media (max-width: 900px) {
+	.insta-login {
+		grid-template-columns: 1fr;
+	}
+
+	.insta-login__brand {
+		justify-content: flex-start;
+		padding: 36px 24px 12px 28px;
+	}
+
+	.insta-login__brand h1 {
+		max-width: none;
+		font-size: 32px;
+	}
+
+	.insta-login__logo {
+		height: 42px;
+		margin-bottom: 22px;
+	}
+
+	.insta-login__stage {
+		align-items: flex-start;
+		padding: 12px 16px 32px;
+	}
+
+	.insta-login .page-card {
+		min-height: 0;
+		border-radius: 16px;
+	}
+}
