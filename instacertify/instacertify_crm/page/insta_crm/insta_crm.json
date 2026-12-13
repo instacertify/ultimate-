@@ -1,0 +1,17 @@
+{
+ "doctype": "Page",
+ "icon": "users",
+ "idx": 0,
+ "module": "Instacertify CRM",
+ "name": "insta-crm",
+ "page_name": "insta-crm",
+ "roles": [
+  {"role": "System Manager"},
+  {"role": "Instacertify Management"},
+  {"role": "Instacertify Sales"}
+ ],
+ "standard": "Yes",
+ "system_page": 0,
+ "title": "Instacertify",
+ "type": "Frappe UI"
+}

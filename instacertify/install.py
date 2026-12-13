@@ -4,11 +4,17 @@ from __future__ import annotations
 
 
 BRAND_LOGO = "/assets/instacertify/images/instacertify-logo.png"
+BRAND_FAVICON = "/assets/instacertify/images/instacertify-favicon.png"
 STOCK_LOGOS = {
 	None,
 	"",
 	"/assets/frappe/images/frappe-framework-logo.svg",
 	"/assets/erpnext/images/erpnext-logo.svg",
+}
+STOCK_FAVICONS = {
+	None,
+	"",
+	"/assets/frappe/images/frappe-favicon.svg",
 }
 
 
@@ -25,13 +31,25 @@ def after_migrate():
 
 
 def apply_brand_logo():
-	"""Point an unset site logo at the Instacertify mark. A chosen logo is left alone."""
+	"""Use the wordmark where there is room, and the favicon in short slots.
+
+	Website Settings keeps the wide wordmark for email. The navbar, and the
+	browser tab when it still has the Frappe icon, use the circular mark.
+	A logo or favicon chosen to something else is left alone.
+	"""
 	import frappe
 
-	for doctype in ("Website Settings", "Navbar Settings"):
-		current = frappe.db.get_single_value(doctype, "app_logo")
-		if current in STOCK_LOGOS:
-			frappe.db.set_single_value(doctype, "app_logo", BRAND_LOGO)
+	website_logo = frappe.db.get_single_value("Website Settings", "app_logo")
+	if website_logo in STOCK_LOGOS:
+		frappe.db.set_single_value("Website Settings", "app_logo", BRAND_LOGO)
+
+	navbar_logo = frappe.db.get_single_value("Navbar Settings", "app_logo")
+	if navbar_logo in STOCK_LOGOS or navbar_logo == BRAND_LOGO:
+		frappe.db.set_single_value("Navbar Settings", "app_logo", BRAND_FAVICON)
+
+	favicon = frappe.db.get_single_value("Website Settings", "favicon")
+	if favicon in STOCK_FAVICONS:
+		frappe.db.set_single_value("Website Settings", "favicon", BRAND_FAVICON)
 
 
 def sync_roles():

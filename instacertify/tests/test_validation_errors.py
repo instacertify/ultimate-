@@ -174,6 +174,12 @@ class TestCrmValidationError(unittest.TestCase):
 			doc.validate()
 		self.assertEqual(str(caught.exception), "Lead was not found.")
 
+	def test_lead_rejects_a_missing_source(self):
+		doc = _Doc(insta_lead_source="Missing Source")
+		with self.assertRaises(ValidationError) as caught:
+			validate_lead(doc)
+		self.assertEqual(str(caught.exception), "Lead Source was not found.")
+
 	def test_lead_rejects_an_inactive_source(self):
 		frappe_mod.db.rows[("Lead Source", "Walk-in")] = {"active": 0}
 		doc = _Doc(insta_lead_source="Walk-in")
