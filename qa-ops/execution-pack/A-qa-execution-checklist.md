@@ -391,10 +391,56 @@ These units are specified by the Capacity runbook and are not files in commit `b
 
 ## 10. Backup validation
 
+### INST-01
+
+- Purpose: Install the approved backup script where the other three scripts call it, without running it.
+- Preconditions: A checkout that can read commit `bad531d84d5add02d15eb14952fcf24d7551c89b`. Root on the QA host. ID-01 passed.
+- Command or action: From that checkout, as root:
+
+```bash
+commit=bad531d84d5add02d15eb14952fcf24d7551c89b
+expected=fc742d06289128c501a498335a6f495a5a2a37bd892a5a7de44295509fa9e928
+dest=/opt/instacertify/qa-backup.sh
+tmp=$(mktemp)
+git show "$commit:qa-ops/qa-backup.sh" > "$tmp"
+actual=$(sha256sum "$tmp" | awk 'NR==1 { print $1 }')
+test "$actual" = "$expected"
+install -d -m 755 -o root -g root /opt/instacertify
+if [ -e "$dest" ] || [ -L "$dest" ]; then
+  if [ -L "$dest" ] || [ ! -f "$dest" ]; then
+    echo "refusing to replace a non-regular path"
+    rm -f -- "$tmp"
+    exit 1
+  fi
+  have=$(sha256sum "$dest" | awk 'NR==1 { print $1 }')
+  if [ "$have" != "$expected" ]; then
+    echo "existing hash $have differs; operator approval is required before replace"
+    rm -f -- "$tmp"
+    exit 1
+  fi
+else
+  install -m 755 -o root -g root "$tmp" "$dest"
+fi
+rm -f -- "$tmp"
+stat -c '%F %U %a' "$dest"
+sha256sum "$dest"
+test -f "$dest" && test ! -L "$dest" && test -x "$dest" && test "$(stat -c '%U' "$dest")" = root
+mode=$(stat -c '%a' "$dest")
+case "$mode" in *2|*3|*6|*7) echo "world-writable"; exit 1 ;; esac
+```
+
+Do not run `/opt/instacertify/qa-backup.sh` in this step. If the existing hash differs, stop. Replace it only after the operator writes approval in the INST-01 evidence row, then repeat the `install -m 755 -o root -g root` from a new temp file that again matches `expected`. Do not use any other source file.
+
+- Expected result: `sha256sum` of `/opt/instacertify/qa-backup.sh` prints `fc742d06289128c501a498335a6f495a5a2a37bd892a5a7de44295509fa9e928`. `stat` shows a regular file, owner root, and a mode that is executable and not world-writable (the script rejects modes ending in 2, 3, 6, or 7). The script was not executed.
+- Evidence: The hash line, `stat`, and the operator note that the script was not started. If a different file was already present, the evidence row must contain the old hash and the approval before any replace.
+- Pass/fail: Pass only when the installed hash matches and the stat checks pass. This pack does not perform the install.
+- Recovery if it fails: Leave the destination unchanged. Do not execute the script.
+- Host verification: Required.
+
 ### BAK-01
 
 - Purpose: Create one backup.
-- Preconditions: ID-01 through STOR-04, DB-01, DB-04, SITE-04, and no `backup-attempt.record` or non-empty `plaintext.list`. Installed `/opt/instacertify/qa-backup.sh` matches the baseline SHA-256.
+- Preconditions: ID-01 through STOR-04, DB-01, DB-04, SITE-04, INST-01, and no `backup-attempt.record` or non-empty `plaintext.list`.
 - Command or action: `/opt/instacertify/qa-backup.sh`
 - Expected result: Exit 0 and stdout `backup-ok` plus the record path.
 - Evidence: Full stdout and stderr, exit code, and the record path.

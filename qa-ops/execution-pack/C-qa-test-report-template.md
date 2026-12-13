@@ -27,7 +27,7 @@ None recorded yet. Rows that must stay blocked until the QA host has the Capacit
 
 ## Tests not executed
 
-ID-01, ID-02, OS-01, OS-02, DB-01, DB-02, DB-03, DB-04, DB-05, DB-06, DB-07, RD-01, RD-02, SITE-01, SITE-02, SITE-03, SITE-04, STOR-01, STOR-02, STOR-03, STOR-04, STOR-05, SYS-01, SYS-02, SYS-03, SYS-04, SYS-05, CAP-01, NET-01, NET-02, JRN-01, JRN-02, JRN-03, BAK-01, BAK-02, BAK-03, BAK-04, RST-01, RST-02, DEP-01, DEP-02, RBK-01, RBK-02, FAIL-01, FAIL-02, BOOT-01, BOOT-02, BOOT-03, BOOT-04, SIGN-01, SIGN-02.
+ID-01, ID-02, OS-01, OS-02, DB-01, DB-02, DB-03, DB-04, DB-05, DB-06, DB-07, RD-01, RD-02, SITE-01, SITE-02, SITE-03, SITE-04, STOR-01, STOR-02, STOR-03, STOR-04, STOR-05, SYS-01, SYS-02, SYS-03, SYS-04, SYS-05, CAP-01, NET-01, NET-02, JRN-01, JRN-02, JRN-03, INST-01, BAK-01, BAK-02, BAK-03, BAK-04, RST-01, RST-02, DEP-01, DEP-02, RBK-01, RBK-02, FAIL-01, FAIL-02, BOOT-01, BOOT-02, BOOT-03, BOOT-04, SIGN-01, SIGN-02.
 
 ## Host-specific deviations
 
@@ -43,7 +43,7 @@ None recorded. Backup partial recovery, restore recovery, deploy recovery, rollb
 
 ## Outstanding risks
 
-1. The Capacity runbook is not a file in commit `bad531d`, so this report cannot cite a runbook blob.
+1. The Capacity runbook file is `qa-ops/runbooks/Capacity-QA-Runbook.md`, revision `transcript-1789`, SHA-256 `b103618d1a78586d29a7fc1ae5d8ec906de57d564fc33dc00460c6447f6d74ae`. It is not inside commit `bad531d`.
 2. The four scripts do not install the MariaDB gate, the restricted unit, nftables, or the capability helpers.
 3. No approved command creates an interrupted backup, restore, deploy, or rollback. Re-invocation is specified. Interruption is not.
 4. `qa-backup.sh` checks free space with `du -sb` of the site against `df`. It does not apply the Capacity six-archive formula.

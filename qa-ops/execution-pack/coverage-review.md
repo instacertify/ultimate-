@@ -1,15 +1,23 @@
 # Coverage review
 
-This review compares the execution checklist with the four scripts at `bad531d84d5add02d15eb14952fcf24d7551c89b` and with the Capacity runbook that passed static review. That runbook is not a file in the commit. No new test procedure was added to fill a gap.
+This review compares the execution checklist with the four scripts at `bad531d84d5add02d15eb14952fcf24d7551c89b` and with `qa-ops/runbooks/Capacity-QA-Runbook.md`. No new test procedure was added to fill a gap.
 
 ## Runbook version
 
-Mismatch: commit `bad531d` contains no runbook file and no runbook version string. The script contract on all four files is `2026-12-13.2`. The execution reference for maintenance-window, boot-gate, permit, journal, nftables, socket, and capability checks is the Capacity runbook from the static review (gate `Wants=` the restricted unit; a verified `released` journal recreates permit `normal` after reboot). This pack does not copy that runbook in and does not change it.
+The script contract on all four files is `2026-12-13.2`. Commit `bad531d` still contains no runbook. The accepted Capacity text is now stored unchanged at `qa-ops/runbooks/Capacity-QA-Runbook.md`.
+
+| Field | Value |
+|---|---|
+| Revision | `transcript-1789` |
+| SHA-256 | `b103618d1a78586d29a7fc1ae5d8ec906de57d564fc33dc00460c6447f6d74ae` |
+
+That file is the execution reference for maintenance-window, boot-gate, permit, journal, nftables, socket, and capability checks. It was not rewritten.
 
 ## What the checklist covers from the scripts
 
 | Concern | Where the script defines it | Checklist |
 |---|---|---|
+| Install `qa-backup.sh` without running it | checklist `INST-01`; source blob `bad531d:qa-ops/qa-backup.sh` | INST-01 |
 | Backup creation | `qa-backup.sh` with no arguments; stdout `backup-ok` | BAK-01 |
 | Interrupted backup recovery | `qa-backup.sh --recover-partial`; stdout `backup-partial-recovered` or `backup-partial-retained` | BAK-02 |
 | Age archive publish and hash | record fields `age_file`, `age_sha256`; `sha256sum` of the published file | BAK-03 |
@@ -51,7 +59,7 @@ These checks are manual. The four scripts do not install or call the maintenance
 
 ## Gaps (not turned into new tests)
 
-1. There is no runbook file to hash. A QA operator cannot prove they followed a specific runbook blob.
+1. The Capacity runbook blob is `qa-ops/runbooks/Capacity-QA-Runbook.md`, revision `transcript-1789`, SHA-256 `b103618d1a78586d29a7fc1ae5d8ec906de57d564fc33dc00460c6447f6d74ae`. It was not part of `bad531d`.
 2. The scripts do not check Ubuntu 24.04 or MariaDB 11.8. Those remain baseline pins. OS-01 and DB-06 record the strings and do not pretend the scripts enforce them.
 3. No script and no runbook states a signal or other interruption command. BAK-02, RST-02, DEP-02, and RBK-02 are the documented recovery invocations after an interruption already exists. Creating that interruption is not specified. Do not invent one.
 4. The systemd unit texts exist only in the review. They are not in `bad531d`. This pack does not install them.
