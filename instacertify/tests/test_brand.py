@@ -51,6 +51,20 @@ class TestBrandExtension(unittest.TestCase):
 		self.assertTrue(mark.startswith(b"\x89PNG\r\n\x1a\n"))
 		self.assertEqual(mark[25], 6)
 
+	def test_compact_slots_use_the_favicon_and_login_keeps_the_wordmark(self):
+		vue = (PACKAGE / "instacertify_crm" / "page" / "insta_crm" / "insta_crm.vue").read_text(encoding="utf-8")
+		login = (PACKAGE / "www" / "login.py").read_text(encoding="utf-8")
+		desk_css = (PACKAGE / "public" / "css" / "brand.css").read_text(encoding="utf-8")
+		self.assertIn("instacertify-favicon.png", vue)
+		self.assertNotIn("instacertify-logo.png", vue)
+		self.assertIn("object-contain", vue)
+		self.assertNotIn("object-cover", vue)
+		self.assertIn("hidden h-7 w-7 shrink-0 object-contain sm:block", vue)
+		self.assertIn("hidden px-3 py-2 text-xs text-ink-gray-5 sm:block", vue)
+		self.assertIn("instacertify-logo.png", login)
+		self.assertNotIn("168px", desk_css)
+		self.assertIn("object-fit: contain", desk_css)
+
 	def test_hooks_brand_desk_without_a_second_frontend(self):
 		tree = ast.parse((PACKAGE / "hooks.py").read_text(encoding="utf-8"))
 		assigned = {}

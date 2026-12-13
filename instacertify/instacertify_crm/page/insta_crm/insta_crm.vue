@@ -29,8 +29,16 @@ function open(parts) {
 	window.frappe.set_route("insta-crm", ...parts);
 }
 
+const titles = {
+	overview: "Overview",
+	leads: "Leads",
+	requirements: "Certification requirements",
+	sources: "Lead sources",
+	settings: "Settings",
+};
+
 function publish() {
-	emit("title", "Instacertify");
+	emit("title", titles[screen.value] || "Overview");
 	emit("actions", [{ label: "New lead", onClick: () => open(["leads", "new"]) }]);
 }
 
@@ -48,7 +56,11 @@ const logo = "/assets/instacertify/images/" + "instacertify-favicon.png";
 	<DesktopShell :scroll="false">
 		<template #sidebar>
 			<Sidebar width="248px">
-				<SidebarHeader title="Instacertify" subtitle="CRM" :logo="logo" />
+				<SidebarHeader title="Instacertify" subtitle="CRM">
+					<template #prefix>
+						<img :src="logo" alt="" class="h-full w-full object-contain" />
+					</template>
+				</SidebarHeader>
 				<SidebarLabel>CRM</SidebarLabel>
 				<SidebarItem
 					v-for="item in items"
@@ -58,13 +70,13 @@ const logo = "/assets/instacertify/images/" + "instacertify-favicon.png";
 					:active="screen === item.id"
 					@click="open(item.id === 'overview' ? [] : [item.id])"
 				/>
-				<SidebarLabel>Later</SidebarLabel>
-				<p class="px-3 py-2 text-xs text-ink-gray-5">Customers, projects, laboratories, documents, and reports come later. They are not part of this screen.</p>
+				<SidebarLabel class="hidden sm:flex">Later</SidebarLabel>
+				<p class="hidden px-3 py-2 text-xs text-ink-gray-5 sm:block">Customers, projects, laboratories, documents, and reports come later. They are not part of this screen.</p>
 			</Sidebar>
 		</template>
 		<div class="flex h-full min-h-0 flex-col">
 			<header class="flex items-center justify-between gap-3 border-b bg-surface-white px-4 py-2">
-				<img :src="logo" alt="" class="h-6 w-6 object-contain" />
+				<img :src="logo" alt="" class="hidden h-7 w-7 shrink-0 object-contain sm:block" />
 				<div class="flex items-center gap-2">
 					<Button @click="desk('notifications')">Notifications</Button>
 					<Button @click="desk('instacertify')">Catalogue</Button>
