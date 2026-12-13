@@ -41,20 +41,14 @@ function desk(route) {
 	window.frappe.set_route(route);
 }
 
-const logo = "/assets/instacertify/images/" + "instacertify-logo.png";
+const logo = "/assets/instacertify/images/" + "instacertify-favicon.png";
 </script>
 
 <template>
 	<DesktopShell :scroll="false">
 		<template #sidebar>
 			<Sidebar width="248px">
-				<template #header>
-					<SidebarHeader title="Instacertify" subtitle="Certification CRM">
-						<template #prefix>
-							<img :src="logo" alt="" class="h-7 w-7 object-contain" />
-						</template>
-					</SidebarHeader>
-				</template>
+				<SidebarHeader title="Instacertify" subtitle="CRM" :logo="logo" />
 				<SidebarLabel>CRM</SidebarLabel>
 				<SidebarItem
 					v-for="item in items"
@@ -70,7 +64,7 @@ const logo = "/assets/instacertify/images/" + "instacertify-logo.png";
 		</template>
 		<div class="flex h-full min-h-0 flex-col">
 			<header class="flex items-center justify-between gap-3 border-b bg-surface-white px-4 py-2">
-				<div class="text-sm font-medium text-ink-gray-8">Instacertify</div>
+				<img :src="logo" alt="" class="h-6 w-6 object-contain" />
 				<div class="flex items-center gap-2">
 					<Button @click="desk('notifications')">Notifications</Button>
 					<Button @click="desk('instacertify')">Catalogue</Button>

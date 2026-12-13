@@ -14,7 +14,8 @@ required_apps = ["erpnext"]
 after_install = "instacertify.install.after_install"
 after_migrate = "instacertify.install.after_migrate"
 
-app_logo_url = "/assets/instacertify/images/instacertify-logo.png"
+# Compact mark for the desk sidebar, dock, and apps screen. The wide wordmark stays on the login page.
+app_logo_url = "/assets/instacertify/images/instacertify-favicon.png"
 app_home = "/desk/instacertify"
 
 # Desk stylesheet. The login page links its own stylesheet from www/login.html
@@ -24,7 +25,7 @@ app_include_css = ["/assets/instacertify/css/brand.css"]
 add_to_apps_screen = [
 	{
 		"name": "instacertify",
-		"logo": "/assets/instacertify/images/instacertify-logo.png",
+		"logo": "/assets/instacertify/images/instacertify-favicon.png",
 		"title": "Instacertify",
 		"route": "/desk/instacertify",
 		"has_permission": "instacertify.permissions.check_app_permission",

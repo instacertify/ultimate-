@@ -46,6 +46,10 @@ class TestBrandExtension(unittest.TestCase):
 		self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n"))
 		# Colour type 6 is RGBA, so the wordmark is not flattened onto white.
 		self.assertEqual(data[25], 6)
+		favicon = PACKAGE / "public" / "images" / "instacertify-favicon.png"
+		mark = favicon.read_bytes()
+		self.assertTrue(mark.startswith(b"\x89PNG\r\n\x1a\n"))
+		self.assertEqual(mark[25], 6)
 
 	def test_hooks_brand_desk_without_a_second_frontend(self):
 		tree = ast.parse((PACKAGE / "hooks.py").read_text(encoding="utf-8"))
@@ -53,7 +57,11 @@ class TestBrandExtension(unittest.TestCase):
 		for node in tree.body:
 			if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
 				assigned[node.targets[0].id] = ast.literal_eval(node.value)
-		self.assertEqual(assigned["app_logo_url"], "/assets/instacertify/images/instacertify-logo.png")
+		self.assertEqual(assigned["app_logo_url"], "/assets/instacertify/images/instacertify-favicon.png")
+		self.assertEqual(
+			assigned["add_to_apps_screen"][0]["logo"],
+			"/assets/instacertify/images/instacertify-favicon.png",
+		)
 		self.assertEqual(assigned["app_include_css"], ["/assets/instacertify/css/brand.css"])
 		self.assertEqual(assigned["app_home"], "/desk/instacertify")
 		screen = assigned["add_to_apps_screen"][0]

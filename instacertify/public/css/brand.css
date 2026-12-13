@@ -70,8 +70,8 @@ body {
 #brand-logo,
 .navbar img.app-logo {
 	height: 32px;
-	width: auto;
-	max-width: 220px;
+	width: 32px;
+	max-width: 32px;
 	object-fit: contain;
 	background: transparent;
 }
@@ -89,18 +89,6 @@ body {
 	object-fit: contain;
 	object-position: center;
 	background: transparent;
-}
-
-/* The desktop slot is square. Keep the wide wordmark at its own ratio instead of squeezing it. */
-.desktop-icon:has(img[alt="Instacertify"]) .icon-container {
-	width: 168px;
-	height: 36px;
-}
-
-.desktop-icon:has(img[alt="Instacertify"]) img.app-icon {
-	width: auto;
-	height: 28px;
-	max-width: none;
 }
 
 .es-button[data-variant="solid"]:not([data-theme="red"]) {
