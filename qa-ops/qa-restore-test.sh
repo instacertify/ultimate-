@@ -2,6 +2,8 @@
 set -euo pipefail
 shopt -s inherit_errexit
 umask 077
+unset MYSQL_PWD MYSQL_HOME
+set +o history
 export LC_ALL=C
 readonly QA_SCRIPT_CONTRACT=2026-12-13.2
 readonly SITE=qa.instacertify.internal
@@ -29,6 +31,7 @@ readonly ATTEMPT_RECORD=$STATE_DIR/backup-attempt.record
 readonly HISTORY=$STATE_DIR/operation.history
 readonly LOCK_FILE=$STATE_DIR/ops.lock
 readonly WORKER_INTENT=$STATE_DIR/worker-intent.list
+readonly MDL_RECORD=$STATE_DIR/mdl-instrument.record
 finished=0
 work_started=0
 skip_recovery=0
@@ -364,13 +367,40 @@ sys.stdout.write(user)
 PY
 }
 config_sha() { sha256sum -- "$SITE_CONFIG" | awk '{ print $1 }'; }
+reconcile_mdl_instrument() {
+  local original changed now
+  [[ ! -e "$MDL_RECORD" ]] && return 0
+  [[ -f "$MDL_RECORD" && ! -L "$MDL_RECORD" ]] || die "metadata-lock instrument record is unreadable"
+  original=$(record_get "$MDL_RECORD" original) || die "metadata-lock instrument record is unreadable"
+  changed=$(record_get "$MDL_RECORD" changed) || die "metadata-lock instrument record is unreadable"
+  case "$original:$changed" in
+    YES:0|NO:0)
+      rm -f -- "$MDL_RECORD"
+      ;;
+    NO:1)
+      mariadb --defaults-file="$MARIADB_CNF" --batch --skip-column-names --execute="UPDATE performance_schema.setup_instruments SET ENABLED='NO' WHERE NAME='wait/lock/metadata/sql/mdl'" || die "metadata-lock instrument was not restored"
+      now=$(mariadb --defaults-file="$MARIADB_CNF" --batch --skip-column-names --execute="SELECT ENABLED FROM performance_schema.setup_instruments WHERE NAME='wait/lock/metadata/sql/mdl'") || die "metadata-lock instrument was not restored"
+      [[ "$now" == "NO" ]] || die "metadata-lock instrument was not restored"
+      rm -f -- "$MDL_RECORD"
+      ;;
+    *)
+      die "metadata-lock instrument record is unreadable"
+      ;;
+  esac
+}
+# Result frames are a ROWS count, that many data lines, then an END line.
+# Data lines are never read as the terminator, so a matching row cannot shorten the digest.
+# A short, extra, or malformed frame fails and writes no digest.
 db_fingerprint() {
-  python3 - "$SITE_CONFIG" "$MARIADB_CNF" <<'PY'
-import hashlib, json, os, re, select, signal, subprocess, sys, threading
-site_config, defaults_file = sys.argv[1:]
+  reconcile_mdl_instrument
+  python3 - "$SITE_CONFIG" "$MARIADB_CNF" "$MDL_RECORD" <<'PY'
+import hashlib, json, os, re, select, signal, subprocess, sys, tempfile, threading
+site_config, defaults_file, mdl_path = sys.argv[1:]
 def fail():
     raise SystemExit(1)
 if defaults_file != "/root/.my.cnf" or not os.path.isfile(defaults_file) or os.path.islink(defaults_file):
+    fail()
+if mdl_path != "/var/lib/instacertify/recovery/mdl-instrument.record":
     fail()
 def quote(name):
     if not isinstance(name, str) or name == "" or len(name) > 64 or "`" in name or "\\" in name or "\x00" in name:
@@ -380,6 +410,13 @@ def quote(name):
     return "`" + name + "`"
 def sql_string(name):
     return "'" + name.replace("\\", "\\\\").replace("'", "''") + "'"
+def statement(sql):
+    body = sql.strip()
+    if body.endswith(";"):
+        body = body[:-1].rstrip()
+    if body == "" or "\n" in body or ";" in body or "\x00" in body:
+        fail()
+    return body
 with open(site_config, encoding="utf-8") as handle:
     db = json.load(handle).get("db_name")
 if not isinstance(db, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", db):
@@ -389,11 +426,36 @@ proc = subprocess.Popen(
     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
 )
 released = {"done": False}
-instrument_restore = {"sql": None}
-stderr_box = {"data": b""}
+instrument = {"changed": False}
 def drain():
-    stderr_box["data"] = proc.stderr.read()
+    proc.stderr.read()
 threading.Thread(target=drain, daemon=True).start()
+def write_mdl(original, changed):
+    if original not in ("YES", "NO") or changed not in ("0", "1"):
+        fail()
+    directory = os.path.dirname(mdl_path)
+    fd, tmp = tempfile.mkstemp(prefix=".mdl-instrument.", dir=directory)
+    try:
+        os.fchmod(fd, 0o600)
+        os.write(fd, ("original=%s\nchanged=%s\n" % (original, changed)).encode())
+        os.fsync(fd)
+    except Exception:
+        os.close(fd)
+        os.unlink(tmp)
+        fail()
+    os.close(fd)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, mdl_path)
+    dirfd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(dirfd)
+    finally:
+        os.close(dirfd)
+def clear_mdl():
+    if os.path.islink(mdl_path):
+        fail()
+    if os.path.exists(mdl_path):
+        os.remove(mdl_path)
 def release():
     if released["done"]:
         return
@@ -402,8 +464,8 @@ def release():
         return
     try:
         proc.stdin.write(b"UNLOCK TABLES;\n")
-        if instrument_restore["sql"]:
-            proc.stdin.write(instrument_restore["sql"])
+        if instrument["changed"]:
+            proc.stdin.write(b"UPDATE performance_schema.setup_instruments SET ENABLED='NO' WHERE NAME='wait/lock/metadata/sql/mdl';\n")
         proc.stdin.flush()
         proc.stdin.close()
     except Exception:
@@ -432,20 +494,47 @@ def read_line(timeout):
     if not ready:
         fail()
     line = proc.stdout.readline()
-    if line == b"" or proc.poll() not in (None, 0):
+    if line == b"" or not line.endswith(b"\n") or proc.poll() not in (None, 0):
         fail()
-    return line.decode("utf-8", "strict").rstrip("\n")
-def sql_rows(sql, timeout=120):
-    token = "QA" + os.urandom(24).hex()
-    proc.stdin.write((sql.rstrip().rstrip(";") + ";\n").encode())
-    proc.stdin.write(("SELECT '" + token + "';\n").encode())
+    return line[:-1].decode("utf-8", "strict")
+def send(sql):
+    proc.stdin.write((statement(sql) + ";\n").encode())
+def read_end(timeout, token):
+    if read_line(timeout) != "END\t" + token:
+        fail()
+def sql_exec(sql, timeout=120):
+    token = os.urandom(24).hex()
+    send(sql)
+    send("SELECT 'END', '" + token + "'")
     proc.stdin.flush()
+    read_end(timeout, token)
+def sql_rows(sql, timeout=120):
+    token = os.urandom(24).hex()
+    body = statement(sql)
+    send("SELECT 'ROWS', COUNT(*) FROM (" + body + ") AS qa_rows")
+    send(body)
+    send("SELECT 'END', '" + token + "'")
+    proc.stdin.flush()
+    header = read_line(timeout)
+    match = re.fullmatch(r"ROWS\t([0-9]+)", header)
+    if not match:
+        fail()
+    count = int(match.group(1))
     rows = []
-    while True:
-        line = read_line(timeout)
-        if line == token:
-            return rows
-        rows.append(line)
+    for _ in range(count):
+        rows.append(read_line(timeout))
+    read_end(timeout, token)
+    return rows
+def sql_show(sql, timeout=300):
+    token = os.urandom(24).hex()
+    send(sql)
+    send("SELECT 'END', '" + token + "'")
+    proc.stdin.flush()
+    row = read_line(timeout)
+    read_end(timeout, token)
+    if row == "":
+        fail()
+    return row
 def one(sql, timeout=120):
     rows = sql_rows(sql, timeout)
     if len(rows) != 1:
@@ -457,15 +546,18 @@ try:
     if one("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME=" + sql_string(db)) != db:
         fail()
     enabled = one("SELECT ENABLED FROM performance_schema.setup_instruments WHERE NAME='wait/lock/metadata/sql/mdl'")
-    if enabled not in ("YES", "NO"):
-        fail()
-    if enabled != "YES":
-        sql_rows("UPDATE performance_schema.setup_instruments SET ENABLED='YES', TIMED='YES' WHERE NAME='wait/lock/metadata/sql/mdl'")
+    if enabled == "NO":
+        write_mdl("NO", "1")
+        sql_exec("UPDATE performance_schema.setup_instruments SET ENABLED='YES', TIMED='YES' WHERE NAME='wait/lock/metadata/sql/mdl'")
         if one("SELECT ENABLED FROM performance_schema.setup_instruments WHERE NAME='wait/lock/metadata/sql/mdl'") != "YES":
             fail()
-        instrument_restore["sql"] = b"UPDATE performance_schema.setup_instruments SET ENABLED='NO' WHERE NAME='wait/lock/metadata/sql/mdl';\n"
-    sql_rows("SET SESSION lock_wait_timeout=30")
-    sql_rows("FLUSH TABLES WITH READ LOCK")
+        instrument["changed"] = True
+    elif enabled == "YES":
+        write_mdl("YES", "0")
+    else:
+        fail()
+    sql_exec("SET SESSION lock_wait_timeout=30")
+    sql_exec("FLUSH TABLES WITH READ LOCK")
     def confirm_lock():
         rows = sql_rows(
             "SELECT LOCK_TYPE FROM performance_schema.metadata_locks ml "
@@ -479,7 +571,7 @@ try:
     if one("SELECT DATABASE()") != db:
         fail()
     digest = hashlib.sha256()
-    digest.update(b"COVERAGE\0innodb-base-table,view,procedure,function,trigger,event\0")
+    digest.update(b"COVERAGE\0v2-framed,innodb-base-table,view,procedure,function,trigger,event\0")
     tables = []
     for line in sql_rows("SELECT table_name, engine FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type='BASE TABLE' ORDER BY table_name"):
         table, engine = line.split("\t")
@@ -492,7 +584,7 @@ try:
         if not cols:
             fail()
         order_cols = pk + [col for col in cols if col not in pk]
-        schema = one("SHOW CREATE TABLE " + quote(table), 300)
+        schema = sql_show("SHOW CREATE TABLE " + quote(table), 300)
         schema = re.sub(r" AUTO_INCREMENT=\d+", "", schema)
         digest.update(b"TABLE\0")
         digest.update(table.encode())
@@ -512,20 +604,26 @@ try:
         ("EVENT", "SELECT event_name FROM information_schema.events WHERE event_schema=DATABASE() ORDER BY event_name"),
     ):
         for obj in sql_rows(sql):
-            shown = sql_rows("SHOW CREATE " + kind + " " + quote(obj), 300)
-            if not shown:
-                fail()
+            shown = sql_show("SHOW CREATE " + kind + " " + quote(obj), 300)
             digest.update(kind.encode())
             digest.update(b"\0")
             digest.update(obj.encode())
             digest.update(b"\0")
-            for row in shown:
-                digest.update(row.encode())
-                digest.update(b"\n")
+            digest.update(shown.encode())
+            digest.update(b"\n")
             digest.update(b"\0")
     confirm_lock()
     if proc.poll() is not None:
         fail()
+    sql_exec("UNLOCK TABLES")
+    if instrument["changed"]:
+        sql_exec("UPDATE performance_schema.setup_instruments SET ENABLED='NO' WHERE NAME='wait/lock/metadata/sql/mdl'")
+        if one("SELECT ENABLED FROM performance_schema.setup_instruments WHERE NAME='wait/lock/metadata/sql/mdl'") != "NO":
+            fail()
+        clear_mdl()
+        instrument["changed"] = False
+    else:
+        clear_mdl()
     sys.stdout.write(digest.hexdigest())
 finally:
     release()
@@ -867,7 +965,7 @@ fail_closed() {
   return 1
 }
 restore_sql() {
-  local sql=$1 db user host grant outfile rc
+  local sql=$1 db user host grant outfile raw rc
   local -a hosts=()
   [[ -f "$sql" && ! -L "$sql" ]] || return 1
   db=$(site_db_name) || return 1
@@ -886,6 +984,114 @@ restore_sql() {
   done < "$outfile"
   rm -f -- "$outfile"
   [[ "${#hosts[@]}" -ge 1 ]] || return 1
+  # Database grants are snapshotted before DROP and replayed afterwards.
+  # Only privileges on this site database are replayed. Global grants are not changed.
+  # IDENTIFIED clauses are discarded so the account password is not rewritten.
+  # GRANT ALL is replayed only when the captured grant already said so.
+  grant=$(mktemp "$RUN_DIR/db-grant.XXXXXX")
+  chmod 600 "$grant"
+  add_plaintext "$grant" || { rm -f -- "$grant"; return 1; }
+  for host in "${hosts[@]}"; do
+    raw=$(mktemp "$RUN_DIR/db-grants-raw.XXXXXX")
+    chmod 600 "$raw"
+    add_plaintext "$raw" || { rm -f -- "$raw"; return 1; }
+    if ! mariadb --defaults-file="$MARIADB_CNF" --batch --raw --skip-column-names --default-character-set=utf8mb4 --execute="SHOW GRANTS FOR '${user}'@'${host}'" >"$raw"; then
+      rm -f -- "$raw"
+      drop_plaintext "$raw" || true
+      return 1
+    fi
+    if ! python3 - "$db" "$user" "$host" "$raw" >>"$grant" <<'PY'
+import re, sys
+schema, user, host, raw_path = sys.argv[1:]
+if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", schema):
+    raise SystemExit(1)
+if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", user):
+    raise SystemExit(1)
+if not re.fullmatch(r"[A-Za-z0-9_.:%-]{1,255}", host):
+    raise SystemExit(1)
+def read_ident(text):
+    if text.startswith("`"):
+        out = []
+        index = 1
+        while index < len(text):
+            if text[index] == "`":
+                if index + 1 < len(text) and text[index + 1] == "`":
+                    out.append("`")
+                    index += 2
+                    continue
+                return "".join(out), text[index + 1:]
+            out.append(text[index])
+            index += 1
+        raise SystemExit(1)
+    match = re.match(r"[A-Za-z0-9_]+", text)
+    if not match:
+        raise SystemExit(1)
+    return match.group(0), text[len(match.group(0)):]
+def quote_ident(name):
+    return "`" + name.replace("`", "``") + "`"
+def object_sql(obj):
+    if obj == "*.*":
+        return None
+    name, rest = read_ident(obj)
+    if not rest.startswith("."):
+        raise SystemExit(1)
+    rest = rest[1:]
+    if rest == "*":
+        if name != schema:
+            return None
+        return quote_ident(schema) + ".*"
+    table, rest = read_ident(rest)
+    if rest != "":
+        raise SystemExit(1)
+    if name != schema:
+        return None
+    return quote_ident(schema) + "." + quote_ident(table)
+with_re = re.compile(r"(?i)^(?:GRANT\s+OPTION|MAX_QUERIES_PER_HOUR\s+\d+|MAX_UPDATES_PER_HOUR\s+\d+|MAX_CONNECTIONS_PER_HOUR\s+\d+|MAX_USER_CONNECTIONS\s+\d+)(?:\s+(?:GRANT\s+OPTION|MAX_QUERIES_PER_HOUR\s+\d+|MAX_UPDATES_PER_HOUR\s+\d+|MAX_CONNECTIONS_PER_HOUR\s+\d+|MAX_USER_CONNECTIONS\s+\d+))*$")
+grant_re = re.compile(r"(?is)^GRANT\s+(.+?)\s+ON\s+(?:(TABLE|FUNCTION|PROCEDURE)\s+)?(\S+)\s+TO\s+(.+)$")
+statements = []
+for raw_line in open(raw_path, encoding="utf-8"):
+    line = raw_line.strip()
+    if not line:
+        continue
+    if line.endswith(";"):
+        line = line[:-1].rstrip()
+    if ";" in line or "\x00" in line:
+        raise SystemExit(1)
+    match = grant_re.match(line)
+    if not match:
+        raise SystemExit(1)
+    priv, kind, obj, rest = match.groups()
+    if re.search(r"(?i)\sON\s", priv):
+        raise SystemExit(1)
+    rest = re.sub(r"(?is)\s+IDENTIFIED\b.*?(?=(\s+WITH\b)|$)", "", rest, count=1)
+    with_sql = ""
+    with_match = re.search(r"(?is)\s+WITH\s+(.+)$", rest)
+    if with_match:
+        clause = " ".join(with_match.group(1).split())
+        if not with_re.fullmatch(clause):
+            raise SystemExit(1)
+        with_sql = " WITH " + clause
+    target = object_sql(obj)
+    if target is None:
+        continue
+    priv_sql = " ".join(priv.split())
+    if priv_sql == "" or ";" in priv_sql or "\\" in priv_sql:
+        raise SystemExit(1)
+    kind_sql = (kind.upper() + " ") if kind else ""
+    statements.append("GRANT " + priv_sql + " ON " + kind_sql + target + " TO '" + user + "'@'" + host + "'" + with_sql + ";")
+sys.stdout.write("".join(line + "\n" for line in statements))
+PY
+    then
+      rm -f -- "$raw"
+      drop_plaintext "$raw" || true
+      return 1
+    fi
+    rm -f -- "$raw" || return 1
+    drop_plaintext "$raw" || return 1
+  done
+  [[ -s "$grant" ]] || return 1
+  if grep -q -i 'IDENTIFIED' "$grant"; then return 1; fi
+  printf 'FLUSH PRIVILEGES;\n' >> "$grant"
   mariadb --defaults-file="$MARIADB_CNF" --batch --skip-column-names --default-character-set=utf8mb4 --execute="DROP DATABASE IF EXISTS \`$db\`; CREATE DATABASE \`$db\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" || return 1
   gzip -cd -- "$sql" | python3 -c '
 import re, sys
@@ -899,17 +1105,15 @@ while True:
         continue
     sys.stdout.buffer.write(line)
 ' | mariadb --defaults-file="$MARIADB_CNF" --batch --binary-mode --one-database --default-character-set=utf8mb4 --database="$db" || return 1
-  grant=$(mktemp "$RUN_DIR/db-grant.XXXXXX")
-  chmod 600 "$grant"
-  add_plaintext "$grant" || { rm -f -- "$grant"; return 1; }
-  for host in "${hosts[@]}"; do
-    printf 'GRANT ALL PRIVILEGES ON `%s`.* TO '\''%s'\''@'\''%s'\'';\n' "$db" "$user" "$host" >> "$grant"
-  done
-  printf 'FLUSH PRIVILEGES;\n' >> "$grant"
   mariadb --defaults-file="$MARIADB_CNF" --batch --binary-mode --default-character-set=utf8mb4 < "$grant" || return 1
   rm -f -- "$grant" || return 1
   drop_plaintext "$grant" || return 1
 }
+# Restored ownership is the bench user and its group.
+# setuid, setgid, and sticky bits are never applied.
+# Public directories are 0755 and public files are 0644 so the web server can read them.
+# Private directories are 0750 and private files are 0640.
+# Modes stored in the archive are ignored, including other-write.
 install_site_files() {
   local public_tar=$1 private_tar=$2
   python3 - "$public_tar" "$private_tar" "$PUBLIC_FILES" "$PRIVATE_FILES" "$BENCH_USER" <<'PY'
@@ -976,8 +1180,16 @@ def destination(root, rel):
     if parent_real != root_real and not parent_real.startswith(root_real + os.sep):
         raise SystemExit(1)
     return current
-def extract(path, root, entries):
+def policy_mode(kind, is_dir):
+    if kind == "public":
+        return 0o755 if is_dir else 0o644
+    if kind == "private":
+        return 0o750 if is_dir else 0o640
+    raise SystemExit(1)
+def extract(path, root, entries, kind):
     user = pwd.getpwnam(bench_user)
+    os.chmod(root, policy_mode(kind, True))
+    os.chown(root, user.pw_uid, user.pw_gid)
     with tarfile.open(path, "r:") as handle:
         for member, rel in entries:
             target = destination(root, rel)
@@ -988,13 +1200,14 @@ def extract(path, root, entries):
                 made.append(nested)
                 nested = os.path.dirname(nested)
             for directory in reversed(made):
-                os.mkdir(directory, 0o755)
+                os.mkdir(directory, policy_mode(kind, True))
+                os.chmod(directory, policy_mode(kind, True))
                 os.chown(directory, user.pw_uid, user.pw_gid)
             source = handle.extractfile(member)
             if source is None:
                 raise SystemExit(1)
             flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-            fd = os.open(target, flags, 0o644)
+            fd = os.open(target, flags, policy_mode(kind, False))
             try:
                 while True:
                     chunk = source.read(1024 * 1024)
@@ -1003,10 +1216,7 @@ def extract(path, root, entries):
                     os.write(fd, chunk)
             finally:
                 os.close(fd)
-            mode = member.mode & 0o777
-            if mode == 0:
-                mode = 0o644
-            os.chmod(target, mode)
+            os.chmod(target, policy_mode(kind, False))
             os.chown(target, user.pw_uid, user.pw_gid)
 plans = (
     (public_tar, public_root, "public", plan(public_tar, public_root, "public")),
@@ -1014,7 +1224,7 @@ plans = (
 )
 for path, root, kind, entries in plans:
     clear_tree(root)
-    extract(path, root, entries)
+    extract(path, root, entries, kind)
 PY
 }
 apply_restore() {
@@ -1247,6 +1457,7 @@ main() {
   trap 'on_exit $?' EXIT
   require_runtime
   acquire_lock
+  reconcile_mdl_instrument
   assert_architecture
   [[ "${1:-}" == "$BACKUP_MOUNT"/*.record && -f "${1:-}" && ! -L "${1:-}" ]] || die "usage: qa-restore-test.sh <backup-record>"
   REQUESTED=$1
@@ -1317,6 +1528,8 @@ main() {
   flush_op
   apply_restore "$safety" || die "safety backup restore failed"
   verify_saved_state || die "original state was not restored"
+  OP[phase]=verified
+  flush_op
   restart_front
   start_intended
   verify_supervisor_restored

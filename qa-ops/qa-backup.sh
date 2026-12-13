@@ -2,6 +2,8 @@
 set -euo pipefail
 shopt -s inherit_errexit
 umask 077
+unset MYSQL_PWD MYSQL_HOME
+set +o history
 export LC_ALL=C
 readonly QA_SCRIPT_CONTRACT=2026-12-13.2
 readonly SITE=qa.instacertify.internal
@@ -17,6 +19,10 @@ readonly FRAPPE_DIR=$BENCH/apps/frappe
 readonly ERPNEXT_DIR=$BENCH/apps/erpnext
 readonly SITE_DIR=$BENCH/sites/$SITE
 readonly SITE_BACKUPS=$SITE_DIR/private/backups
+readonly SITE_CONFIG=$SITE_DIR/site_config.json
+readonly PUBLIC_FILES=$SITE_DIR/public/files
+readonly PRIVATE_FILES=$SITE_DIR/private/files
+readonly MARIADB_CNF=/root/.my.cnf
 readonly COMMON_CONFIG=$BENCH/sites/common_site_config.json
 readonly OP_RECORD=$STATE_DIR/operation.record
 readonly PLAINTEXT_LIST=$STATE_DIR/plaintext.list
@@ -61,7 +67,7 @@ require_runtime() {
   minor=${BASH_VERSINFO[1]}
   [[ "$major" -gt 4 || ( "$major" -eq 4 && "$minor" -ge 4 ) ]] || die "bash 4.4 or newer is required"
   [[ "$(id -u)" -eq 0 ]] || die "root is required"
-  for tool in age git tar gzip sha256sum findmnt df du flock install python3 sudo stat awk date mktemp readlink find grep sort comm cp mv rm chmod chown touch basename dirname blkid; do
+  for tool in age git tar gzip sha256sum findmnt df du flock install python3 sudo stat awk date mktemp readlink find grep sort comm cp mv rm chmod chown touch basename dirname blkid mariadb-dump; do
     command -v "$tool" >/dev/null 2>&1 || die "$tool is required"
   done
   [[ -x "$BENCH/env/bin/bench" && -d "$BENCH" && ! -L "$BENCH" ]] || die "bench directory is not usable"
@@ -548,8 +554,99 @@ on_exit() {
   fi
   exit 1
 }
+# Credential flow for the database dump:
+# mariadb-dump reads its password only from /root/.my.cnf.
+# --defaults-file is the first argument. No --password, MYSQL_PWD, or MYSQL_HOME is used.
+# The password is not written to the command line, the environment, a log, or shell history.
+# site_config_backup.json is part of the backup format and still contains db_password.
+# That copy is mode 600, owned by the bench user, and deleted after the age archive is published.
+# Dump flags follow Frappe v16.63.0 take_dump: --single-transaction --quick --lock-tables=false.
+# Routines and events are not requested, matching that dump. Triggers stay at the client default.
+write_site_snapshot() {
+  local db prefix work err dump_rc gzip_rc
+  local dbfile conffile pubfile privfile
+  [[ -f "$MARIADB_CNF" && ! -L "$MARIADB_CNF" && "$(stat -c '%U' "$MARIADB_CNF")" == "root" ]] || die "mariadb client config is absent"
+  case "$(stat -c '%a' "$MARIADB_CNF")" in
+    400|600) ;;
+    *) die "mariadb client config mode must be 400 or 600" ;;
+  esac
+  [[ -f "$SITE_CONFIG" && ! -L "$SITE_CONFIG" && -d "$PUBLIC_FILES" && ! -L "$PUBLIC_FILES" && -d "$PRIVATE_FILES" && ! -L "$PRIVATE_FILES" ]] || die "qa site files are absent"
+  db=$(python3 - "$SITE_CONFIG" <<'PY'
+import json, re, sys
+name = json.load(open(sys.argv[1], encoding="utf-8")).get("db_name")
+if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", name):
+    raise SystemExit(1)
+sys.stdout.write(name)
+PY
+) || die "site database name is invalid"
+  prefix=$(date -u +%Y%m%d_%H%M%S)-$SITE
+  [[ "$prefix" =~ ^[0-9]{8}_[0-9]{6}-qa\.instacertify\.internal$ ]] || die "snapshot prefix is invalid"
+  dbfile=$SITE_BACKUPS/$prefix-database.sql.gz
+  conffile=$SITE_BACKUPS/$prefix-site_config_backup.json
+  pubfile=$SITE_BACKUPS/$prefix-files.tar
+  privfile=$SITE_BACKUPS/$prefix-private-files.tar
+  [[ ! -e "$dbfile" && ! -e "$conffile" && ! -e "$pubfile" && ! -e "$privfile" ]] || die "snapshot name already exists"
+  work=$RUN_DIR/snapshot-$prefix
+  [[ ! -e "$work" && "$work" == "$RUN_DIR"/* && "$work" != "$RUN_DIR" ]] || die "snapshot work directory already exists"
+  add_plaintext "$work" || die "could not record the snapshot work directory"
+  install -d -m 700 "$work" || die "could not create the snapshot work directory"
+  err=$work/dump.err
+  : > "$err"
+  chmod 600 "$err"
+  set +e
+  mariadb-dump --defaults-file="$MARIADB_CNF" --single-transaction --quick --lock-tables=false --default-character-set=utf8mb4 --skip-comments "$db" 2>"$err" | gzip -c > "$work/database.sql.gz"
+  dump_rc=${PIPESTATUS[0]}
+  gzip_rc=${PIPESTATUS[1]}
+  set -e
+  if [[ "$dump_rc" -ne 0 || "$gzip_rc" -ne 0 ]]; then
+    die "database snapshot failed"
+  fi
+  rm -f -- "$err"
+  cp -- "$SITE_CONFIG" "$work/site_config_backup.json" || die "could not copy site config"
+  chmod 600 "$work/site_config_backup.json" "$work/database.sql.gz"
+  python3 - "$PUBLIC_FILES" "$PRIVATE_FILES" "$work/files.tar" "$work/private-files.tar" <<'PY' || die "could not archive site files"
+import os, sys, tarfile
+public_root, private_root, public_tar, private_tar = sys.argv[1:]
+def pack(root, dest, prefix):
+    if os.path.islink(root) or not os.path.isdir(root):
+        raise SystemExit(1)
+    with tarfile.open(dest, "w", format=tarfile.GNU_FORMAT) as archive:
+        pending = [(root, prefix)]
+        while pending:
+            path, arc = pending.pop()
+            if os.path.islink(path):
+                raise SystemExit(1)
+            if os.path.isdir(path):
+                info = tarfile.TarInfo(arc)
+                info.type = tarfile.DIRTYPE
+                info.mode = 0o755
+                info.mtime = 0
+                archive.addfile(info)
+                try:
+                    names = sorted(os.listdir(path))
+                except OSError:
+                    raise SystemExit(1)
+                for name in names:
+                    if name in ("", ".", "..") or "/" in name or "\\" in name:
+                        raise SystemExit(1)
+                    pending.append((os.path.join(path, name), arc + "/" + name))
+                continue
+            if not os.path.isfile(path) or os.stat(path).st_nlink != 1:
+                raise SystemExit(1)
+            archive.add(path, arcname=arc, recursive=False)
+pack(public_root, public_tar, "public/files")
+pack(private_root, private_tar, "private/files")
+PY
+  chmod 600 "$work/files.tar" "$work/private-files.tar"
+  install -o "$BENCH_USER" -m 600 "$work/database.sql.gz" "$dbfile" || die "could not publish the database snapshot"
+  install -o "$BENCH_USER" -m 600 "$work/site_config_backup.json" "$conffile" || die "could not publish the site config snapshot"
+  install -o "$BENCH_USER" -m 600 "$work/files.tar" "$pubfile" || die "could not publish the public file snapshot"
+  install -o "$BENCH_USER" -m 600 "$work/private-files.tar" "$privfile" || die "could not publish the private file snapshot"
+  rm -rf -- "$work" || die "could not remove the snapshot work directory"
+  drop_plaintext "$work" || die "could not drop the snapshot work directory"
+}
 create_backup() {
-  local stamp epoch record partial final bench_rc path base prefix db_count db sha commit suffix
+  local stamp epoch record partial final path base prefix db_count db sha commit suffix
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
   epoch=$(date +%s)
   record=$BACKUP_MOUNT/$stamp.record
@@ -563,18 +660,14 @@ create_backup() {
   save_before_list
   write_attempt "in-progress" "$record" "$final" "$partial" "0" "" "" "$stamp" "$epoch"
   work_started=1
-  set +e
-  sudo -u "$BENCH_USER" -H --chdir="$BENCH" "$BENCH/env/bin/bench" --site "$SITE" backup --with-files
-  bench_rc=$?
-  set -e
+  write_site_snapshot
   scan_rc=0
   scan_new_bench_files || scan_rc=$?
   if [[ "$scan_rc" -ne 0 || "$AMBIGUOUS" -eq 1 ]]; then exit 1; fi
   for path in "${NEW_BENCH_FILES[@]+"${NEW_BENCH_FILES[@]}"}"; do
     add_plaintext "$path" || die "could not record a new backup file"
   done
-  [[ "$bench_rc" -eq 0 ]] || die "bench backup failed"
-  [[ "${#NEW_BENCH_FILES[@]}" -eq 4 ]] || die "bench backup snapshot is incomplete"
+  [[ "${#NEW_BENCH_FILES[@]}" -eq 4 ]] || die "site snapshot is incomplete"
   db_count=0
   prefix=
   db=
@@ -586,9 +679,9 @@ create_backup() {
       prefix=${base%-database.sql.gz}
     fi
   done
-  [[ "$db_count" -eq 1 && "$prefix" =~ ^[0-9]{8}_[0-9]{6}-qa\.instacertify\.internal$ ]] || die "bench backup snapshot is incomplete"
+  [[ "$db_count" -eq 1 && "$prefix" =~ ^[0-9]{8}_[0-9]{6}-qa\.instacertify\.internal$ ]] || die "site snapshot is incomplete"
   for suffix in database.sql.gz site_config_backup.json files.tar private-files.tar; do
-    [[ -f "$SITE_BACKUPS/$prefix-$suffix" ]] || die "bench backup snapshot is incomplete"
+    [[ -f "$SITE_BACKUPS/$prefix-$suffix" ]] || die "site snapshot is incomplete"
   done
   gzip -t -- "$db"
   python3 - "$SITE_BACKUPS/$prefix-files.tar" "$SITE_BACKUPS/$prefix-private-files.tar" "$SITE_BACKUPS/$prefix-site_config_backup.json" <<'PY'
